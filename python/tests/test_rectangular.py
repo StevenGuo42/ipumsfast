@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import RECT, TESTDATA, assert_same_frame, fixture_paths, official
+from conftest import RECT, TESTDATA, assert_same_frame, assert_same_outcome, fixture_paths, official
 from ipumspy import readers
 
 import ipumsfast
@@ -61,7 +61,16 @@ DTYPE_CASES = [
         lambda ddi: ddi.get_all_types(type_format="pandas_type", string_pyarrow=True),
         id="doubles_other",
     ),
+    # ruling R9: user dtypes are cast from ipumspy's source (text, or floats after implied decimals)
+    pytest.param("atus_00034", lambda ddi: ddi.get_all_types(type_format="python_type"), id="python_type-raises"),
+    pytest.param("atus_00034", lambda ddi: with_types(ddi, SEX="category"), id="category-from-text"),
+    pytest.param("cps_00006", lambda ddi: with_types(ddi, HWTSUPP=object), id="object-of-floats"),
+    pytest.param("atus_00034", lambda ddi: with_types(ddi, STATEFIP=str), id="str-keeps-leading-zeros"),
 ]
+
+
+def with_types(ddi, **overrides):
+    return {**ddi.get_all_types(type_format="pandas_type"), **overrides}
 
 
 def ddi_and_data(name, form="gz"):
@@ -96,8 +105,10 @@ def test_nrows(nrows):
 def test_custom_dtype_matches_ipumspy(name, make_dtype):
     ddi, data = ddi_and_data(name)
     expected_dtype, actual_dtype = make_dtype(ddi), make_dtype(ddi)
-    expected = official(readers.read_microdata, ddi, data, dtype=expected_dtype)
-    assert_same_frame(ipumsfast.read_microdata(ddi, data, dtype=actual_dtype), expected)
+    assert_same_outcome(
+        lambda: ipumsfast.read_microdata(ddi, data, dtype=actual_dtype),
+        lambda: readers.read_microdata(ddi, data, dtype=expected_dtype),
+    )
     assert actual_dtype == expected_dtype  # ipumspy turns a user Int64 into Float64 in the caller's dict
 
 

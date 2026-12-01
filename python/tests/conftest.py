@@ -46,14 +46,25 @@ def official(reader, *args, **kwargs):
         pytest.skip(f"official reader raises {type(e).__name__}: {e}")
 
 
+def assert_same_outcome(ours, theirs):
+    """Equal frames from both zero-argument calls, or both raise (pandas casts raise ValueError or TypeError)."""
+    try:
+        expected = theirs()
+    except Exception as e:
+        family = (ValueError, TypeError) if isinstance(e, (ValueError, TypeError)) else type(e)
+        with pytest.raises(family):
+            ours()
+        return
+    assert_same_frame(ours(), expected)
+
+
 def assert_same_frame(actual, expected):
     pd.testing.assert_index_equal(actual.columns, expected.columns, exact=True)
     pd.testing.assert_index_equal(actual.index, expected.index, exact=True)
     for name in expected.columns:
         a, e = actual[name], expected[name]
-        if pd.api.types.is_string_dtype(e.dtype):
-            # the documented deviation: string columns are always Arrow-backed
-            assert a.dtype == pd.StringDtype("pyarrow"), f"{name}: {a.dtype!r}"
+        if a.dtype == pd.StringDtype("pyarrow") and isinstance(e.dtype, pd.StringDtype) and e.dtype.storage != "pyarrow":
+            # the documented deviation: default string columns are Arrow-backed (pandas 2.2's default is python)
             pd.testing.assert_series_equal(a.astype(object), e.astype(object))
         else:
             pd.testing.assert_series_equal(a, e, check_exact=True)
