@@ -1,10 +1,19 @@
+use std::collections::HashSet;
+
+use crate::field::decode_latin1;
 use crate::parse::{tables, to_float, ChunkResult, Failures};
 use crate::{ColumnData, Layout, ReadOutput, Table};
 
 /// Join chunk pieces (given in chunk order) one column at a time, dropping each column's pieces
 /// once copied, so peak memory stays near the output size plus one column.
 pub(crate) fn assemble(mut chunks: Vec<ChunkResult>, layout: &Layout) -> ReadOutput {
-    let mut warnings = Vec::new();
+    let mut seen = HashSet::new();
+    let mut warnings: Vec<String> = chunks
+        .iter()
+        .flat_map(|c| &c.unknown)
+        .filter(|v| seen.insert(*v))
+        .map(|v| format!("Data has unknown record type '{}'", decode_latin1(v)))
+        .collect();
     let mut out = Vec::new();
     for (t, cols) in tables(layout).iter().enumerate() {
         // table rows and file lines before each chunk

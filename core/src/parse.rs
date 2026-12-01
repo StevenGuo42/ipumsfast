@@ -1,5 +1,7 @@
+use std::collections::HashSet;
+
 use crate::field::{apply_decimals, decode_latin1, is_na, parse_f64, parse_i32, parse_i64, trim, R_NA_INTEGER, R_NA_REAL};
-use crate::{BadValue, ColumnData, ColumnSpec, Kind, Layout, ReadError, ReadOptions, ShortLine, Table};
+use crate::{BadValue, ColumnData, ColumnSpec, Kind, Layout, ReadError, ReadOptions, Shape, ShortLine, Table};
 
 /// Parse failures of one column under `BadValue::MissingWithWarning`.
 #[derive(Default)]
@@ -15,8 +17,10 @@ pub(crate) struct ChunkResult {
     pub tables: Vec<Table>,
     /// `[table][column]`
     pub failures: Vec<Vec<Failures>>,
-    /// non-blank lines parsed
+    /// non-blank lines seen, unknown record types included (line and row numbers count these)
     pub lines: u64,
+    /// distinct unknown record types, first seen first; empty unless `opts.warn_unknown_rectype`
+    pub unknown: Vec<Vec<u8>>,
 }
 
 /// Lines without their `\n`, skipping blank ones (empty or exactly `\r`).
@@ -32,44 +36,132 @@ fn lines(chunk: &[u8]) -> impl Iterator<Item = &[u8]> {
         .filter(|l| !l.is_empty() && *l != b"\r")
 }
 
-/// Records `parse_chunk` keeps from a chunk (rectangular: every non-blank line).
-pub(crate) fn count_records(chunk: &[u8]) -> u64 {
-    lines(chunk).count() as u64
+/// The record-type field clipped to the line, trimmed if `opts.trim_rectype`.
+fn rectype<'a>(line: &'a [u8], (start, end): (usize, usize), opts: &ReadOptions) -> &'a [u8] {
+    let raw = &line[start.min(line.len())..end.min(line.len())];
+    if opts.trim_rectype {
+        trim(raw)
+    } else {
+        raw
+    }
 }
 
-/// Indexes into `layout.columns` for each output table (rectangular: one table, all columns).
+/// Index into `layout.record_types` of a line's record type (rectangular: 0), `None` if unknown.
+/// `count_records` and `parse_chunk` both use this, so the reader's `max_rows` count can't drift.
+fn record_type(line: &[u8], layout: &Layout, opts: &ReadOptions) -> Result<Option<usize>, ReadError> {
+    let Some(field) = layout.rectype_field else { return Ok(Some(0)) };
+    if line.len() < field.1 {
+        return match opts.short_line {
+            ShortLine::Error => Err(ReadError::ShortRectype),
+            ShortLine::Missing => Ok(None),
+        };
+    }
+    let rt = rectype(line, field, opts);
+    Ok(layout.record_types.iter().position(|r| r.value == rt))
+}
+
+/// Records `parse_chunk` keeps from a chunk: non-blank lines of a known record type. A line that
+/// errors isn't counted; `parse_chunk` reports it if it comes before the limit.
+pub(crate) fn count_records(chunk: &[u8], layout: &Layout, opts: &ReadOptions) -> u64 {
+    lines(chunk).filter(|l| matches!(record_type(l, layout, opts), Ok(Some(_)))).count() as u64
+}
+
+/// Indexes into `layout.columns` for each output table.
 pub(crate) fn tables(layout: &Layout) -> Vec<Vec<usize>> {
-    vec![(0..layout.columns.len()).collect()]
+    match (layout.rectype_field, layout.shape) {
+        (Some(_), Shape::Tables) => layout.record_types.iter().map(|r| r.columns.clone()).collect(),
+        _ => vec![(0..layout.columns.len()).collect()],
+    }
+}
+
+/// How lines of one record type (rectangular: of the whole file) are parsed.
+struct Plan {
+    /// output table
+    table: usize,
+    /// per column of that table: whether the record type has it (Long shape: else missing)
+    has: Vec<bool>,
+    /// largest end among the record type's columns, for the short-line check
+    need: usize,
+}
+
+/// One `Plan` per record type, indexed like `record_type`'s result.
+fn plans(layout: &Layout) -> Vec<Plan> {
+    let all: Vec<usize> = (0..layout.columns.len()).collect();
+    let types: Vec<&[usize]> = match layout.rectype_field {
+        None => vec![&all],
+        Some(_) => layout.record_types.iter().map(|r| &r.columns[..]).collect(),
+    };
+    let long = layout.shape == Shape::Long;
+    let plan = |(i, cols): (usize, &[usize])| {
+        let mut has = vec![!long; if long { layout.columns.len() } else { cols.len() }];
+        if long {
+            cols.iter().for_each(|&c| has[c] = true);
+        }
+        let need = cols.iter().map(|&c| layout.columns[c].end).max().unwrap_or(0);
+        Plan { table: if long { 0 } else { i }, has, need }
+    };
+    types.into_iter().enumerate().map(plan).collect()
 }
 
 /// Parse at most `limit` records of a chunk. A `BadValue` error's `line` is chunk-local here;
 /// the reader adds the earlier chunks' lines.
 pub(crate) fn parse_chunk(chunk: &[u8], layout: &Layout, opts: &ReadOptions, limit: u64) -> Result<ChunkResult, ReadError> {
-    let specs: Vec<&ColumnSpec> = tables(layout)[0].iter().map(|&i| &layout.columns[i]).collect();
-    let need = specs.iter().map(|s| s.end).max().unwrap_or(0);
+    let tabs = tables(layout);
+    let plans = plans(layout);
+    let hier = layout.rectype_field.is_some();
     // exact capacity: pieces live until assembly, so Vec growth slack would add to peak memory
-    let rows = count_records(chunk).min(limit) as usize;
-    let mut cols: Vec<ColumnData> = specs.iter().map(|s| empty(s, rows)).collect();
-    let mut failures: Vec<Failures> = specs.iter().map(|_| Failures::default()).collect();
-    let mut n = 0;
+    let mut rows = vec![0; tabs.len()];
+    let known = lines(chunk).filter_map(|l| record_type(l, layout, opts).ok().flatten());
+    known.take(limit.try_into().unwrap_or(usize::MAX)).for_each(|rt| rows[plans[rt].table] += 1);
+    let mut out: Vec<Table> = tabs
+        .iter()
+        .zip(&rows)
+        .map(|(cols, &n)| Table {
+            row_numbers: Vec::with_capacity(if hier { n } else { 0 }),
+            columns: cols.iter().map(|&c| empty(&layout.columns[c], n)).collect(),
+        })
+        .collect();
+    let mut failures: Vec<Vec<Failures>> = tabs.iter().map(|t| t.iter().map(|_| Failures::default()).collect()).collect();
+    let mut done = vec![0; tabs.len()]; // rows so far per table
+    let (mut kept, mut line_no) = (0, 0);
+    let (mut seen, mut unknown) = (HashSet::new(), Vec::new());
     for line in lines(chunk) {
-        if n == limit {
+        if kept == limit {
             break;
         }
-        if opts.short_line == ShortLine::Error && line.len() < need {
+        let i = line_no;
+        line_no += 1;
+        let Some(rt) = record_type(line, layout, opts)? else {
+            if let (Some(field), true) = (layout.rectype_field, opts.warn_unknown_rectype) {
+                let v = rectype(line, field, opts);
+                if seen.insert(v) {
+                    unknown.push(v.to_vec());
+                }
+            }
+            continue;
+        };
+        let plan = &plans[rt];
+        if opts.short_line == ShortLine::Error && line.len() < plan.need {
             return Err(ReadError::ShortLine);
         }
-        for ((spec, col), fail) in specs.iter().zip(&mut cols).zip(&mut failures) {
-            push(col, fail, spec, field(line, spec), opts, n, n)?;
+        let (t, table) = (plan.table, &mut out[plan.table]);
+        let cols = tabs[t].iter().zip(&plan.has).zip(&mut table.columns).zip(&mut failures[t]);
+        for (((&c, &has), col), fail) in cols {
+            let spec = &layout.columns[c];
+            push(col, fail, spec, if has { field(line, spec) } else { None }, opts, i, done[t])?;
         }
-        n += 1;
+        if hier {
+            table.row_numbers.push(i);
+        }
+        done[t] += 1;
+        kept += 1;
     }
-    for c in &mut cols {
+    for c in out.iter_mut().flat_map(|t| &mut t.columns) {
         if let ColumnData::Str { data, .. } = c {
             data.shrink_to_fit();
         }
     }
-    Ok(ChunkResult { tables: vec![Table { row_numbers: vec![], columns: cols }], failures: vec![failures], lines: n })
+    Ok(ChunkResult { tables: out, failures, lines: line_no, unknown })
 }
 
 fn empty(s: &ColumnSpec, rows: usize) -> ColumnData {

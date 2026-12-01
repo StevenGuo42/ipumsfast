@@ -47,11 +47,14 @@ pub enum ReadError {
     BadValue { column: String, value: String, line: u64 },
     #[error("read cancelled")]
     Cancelled,
+    #[error("invalid layout: {0}")]
+    Layout(String),
 }
 
 /// Read a fixed-width file: one thread reads line-aligned chunks, rayon parses them, and the
 /// pieces are assembled in chunk order.
 pub fn read(path: &Path, layout: &Layout, opts: &ReadOptions) -> Result<ReadOutput, ReadError> {
+    check(layout)?;
     let cancelled = || opts.cancel.as_ref().is_some_and(|c| c.load(Relaxed));
     let mut chunks = open_chunks(path, opts.chunk_bytes)?.enumerate();
     // lowest chunk index that failed; chunks after it need not be parsed
@@ -67,7 +70,7 @@ pub fn read(path: &Path, layout: &Layout, opts: &ReadOptions) -> Result<ReadOutp
                 let Some((idx, chunk)) = chunks.next() else { break };
                 let limit = left;
                 if let (Some(_), Ok(c)) = (opts.max_rows, &chunk) {
-                    left = left.saturating_sub(count_records(c));
+                    left = left.saturating_sub(count_records(c, layout, opts));
                 }
                 // a closed channel means the parse side is gone; just stop
                 if tx.send((idx, chunk, limit)).is_err() {
@@ -112,4 +115,24 @@ pub fn read(path: &Path, layout: &Layout, opts: &ReadOptions) -> Result<ReadOutp
         ok.push(parse_chunk(b"", layout, opts, 0)?); // empty file: still one table of empty columns
     }
     Ok(assemble(ok, layout))
+}
+
+/// Ruling R7: a bad layout is an error here, not a panic in a rayon worker (which would cross
+/// into Python or R and can kill the user's session).
+fn check(layout: &Layout) -> Result<(), ReadError> {
+    let bad = |m: String| Err(ReadError::Layout(m));
+    if let Some(c) = layout.columns.iter().find(|c| c.start > c.end) {
+        return bad(format!("column '{}' starts after its end", c.name));
+    }
+    if let Some(c) = layout.columns.iter().find(|c| c.decimals > 18) {
+        return bad(format!("column '{}' has more than 18 implied decimals", c.name));
+    }
+    if layout.record_types.iter().flat_map(|r| &r.columns).any(|&c| c >= layout.columns.len()) {
+        return bad("record type column index out of range".into());
+    }
+    match layout.rectype_field {
+        Some((start, end)) if start > end => bad("rectype field starts after its end".into()),
+        Some(_) if layout.record_types.is_empty() => bad("rectype field given without record types".into()),
+        _ => Ok(()),
+    }
 }
