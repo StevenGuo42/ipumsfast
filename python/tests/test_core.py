@@ -86,11 +86,12 @@ def test_ctrl_c_interrupts_read(tmp_path):
         start = time.perf_counter()
         read(path)
         full = time.perf_counter() - start
-        # an interrupt that lands after the read would abort the whole pytest session
-        assert full > 1.0, f"uninterrupted read took only {full:.2f}s; file too small to test Ctrl-C"
+        # the interrupt fires at full/10; cancelling must then fit in 0.4 * full, i.e. >= 0.2 s
+        # here for one 100 ms signal tick plus one in-flight chunk (~40 ms measured)
+        assert full > 0.5, f"uninterrupted read took only {full:.2f}s; file too small to test Ctrl-C"
 
         fired = []
-        timer = threading.Timer(0.3, lambda: (fired.append(time.perf_counter()), _thread.interrupt_main()))
+        timer = threading.Timer(full / 10, lambda: (fired.append(time.perf_counter()), _thread.interrupt_main()))
         start = time.perf_counter()
         timer.start()
         try:
@@ -100,7 +101,7 @@ def test_ctrl_c_interrupts_read(tmp_path):
             timer.cancel()
             timer.join()
         end = time.perf_counter()
-        assert end - fired[0] < 2.0
-        assert end - start < 0.5 * full
+        assert end - fired[0] < 1.0  # requirement: Ctrl-C stops the read within about a second
+        assert end - start < 0.5 * full  # proof the read was cancelled, not run to completion
     finally:
         path.unlink()
