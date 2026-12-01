@@ -31,7 +31,7 @@ pub(crate) fn parse_f64(s: &[u8]) -> Option<f64> { parse(s) }
 
 /// True division by 10^d, matching Python's `/ 10**d`.
 pub(crate) fn apply_decimals(v: f64, d: u32) -> f64 {
-    v / 10f64.powi(d as i32)
+    v / (10_i64.pow(d) as f64)
 }
 
 pub fn decode_latin1(b: &[u8]) -> String {
