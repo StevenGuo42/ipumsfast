@@ -1,0 +1,6 @@
+target/
+.venv/
+*.so
+*.pyd
+r/ipumsfast/src/rust/target
+bench/data/

@@ -1,0 +1,4 @@
+[workspace]
+members = ["core", "python"]
+exclude = ["r"]
+resolver = "2"
