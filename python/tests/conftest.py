@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from ipumspy import readers
 
 TESTDATA = Path(__file__).resolve().parents[2] / "testdata"
 RECT = ["atus_00034", "cps_00006", "cps_00361", "meps_00019", "usa_00172", "cps_00097", "cps_00157", "cps_00160"]
@@ -38,6 +39,11 @@ def fixture_paths(name, form):
     return xml, data
 
 
+def ddi_and_data(name, form="gz"):
+    xml, data = fixture_paths(name, form)
+    return readers.read_ipums_ddi(xml), data
+
+
 def official(reader, *args, **kwargs):
     """The official reader's result; skip the test (showing its error) when it raises."""
     try:
@@ -59,6 +65,11 @@ def assert_same_outcome(ours, theirs):
 
 
 def assert_same_frame(actual, expected):
+    if isinstance(expected, dict):  # read_hierarchical_microdata(as_dict=True): same keys, same order
+        assert list(actual) == list(expected)
+        for key in expected:
+            assert_same_frame(actual[key], expected[key])
+        return
     pd.testing.assert_index_equal(actual.columns, expected.columns, exact=True)
     pd.testing.assert_index_equal(actual.index, expected.index, exact=True)
     for name in expected.columns:

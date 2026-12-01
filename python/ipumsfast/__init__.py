@@ -1,14 +1,17 @@
 """Fast drop-in replacements for ipumspy's fixed-width microdata readers."""
 
+import warnings
+
+import numpy as np
 import pandas as pd
 from ipumspy import readers
 from pandas.api.types import pandas_dtype
 
 from . import _core
 from ._frames import to_frame
-from ._layout import PY_NA_TOKENS, kind_for, resolve_data_path
+from ._layout import PY_NA_TOKENS, kind_for, rectype_descs, resolve_data_path
 
-__all__ = ["read_microdata"]
+__all__ = ["read_microdata", "read_hierarchical_microdata"]
 
 # captured at import so the fallbacks still reach ipumspy after patch() replaces these
 _ORIG = {
@@ -56,3 +59,70 @@ def read_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, *
         if df[col].dtype != pandas_dtype(t):
             df[col] = df[col].astype(t)
     return df
+
+
+def read_hierarchical_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, as_dict=True, **kwargs):
+    """`ipumspy.readers.read_hierarchical_microdata` for .dat/.dat.gz files, read in parallel.
+
+    Same arguments and result, except that string columns without a user dtype are
+    `pd.StringDtype("pyarrow")`.
+    """
+    fd = ddi.file_description
+    if fd.structure == "rectangular":
+        return _ORIG["read_hierarchical_microdata"](ddi, filename, encoding, subset, dtype, as_dict, **kwargs)
+    if subset is not None:  # ported from ipumspy (MPL-2.0): the caller's list gains these, in place
+        for var in (fd.rectype_idvar, fd.rectype_keyvar):
+            if var not in subset:
+                subset.append(var)
+                warnings.warn(
+                    f"{var} is required to read hierarchical microdata; this variable has been added to the `subset`."
+                )
+    rts = rectype_descs(ddi, [d for d in ddi.data_description if subset is None or d.name in subset])
+    if not rts:  # only common vars: ipumspy reads nothing, and pd.concat([]) raises
+        return {} if as_dict else pd.concat([])
+    descs = list({d.name: d for ds in rts.values() for d in ds}.values())  # first appearance: pd.concat's order
+    names = [d.name for d in descs]
+    # with a user dtype ipumspy casts from text; an Int64 is tried on the core's ints (see the casts below)
+    columns = []
+    for d in descs:
+        text = dtype is not None and not d.shift and dtype.get(d.name) != pd.Int64Dtype()
+        columns.append((d.name, d.start, d.end, "str" if text else kind_for(d), d.shift or 0))
+    idvar = next(d for d in ddi.data_description if d.name == fd.rectype_idvar)
+    long = not as_dict and dtype is None
+    tables, _ = _core.read(
+        resolve_data_path(ddi, filename), columns, rectype_field=(idvar.start, idvar.end),
+        record_types=[(rt, [names.index(d.name) for d in ds]) for rt, ds in rts.items()],
+        shape="long" if long else "tables",
+        na_tokens=PY_NA_TOKENS, short_line="missing", bad_value="error", trim_rectype=True,
+        max_rows=kwargs.get("nrows"),
+    )
+    if long:
+        rows, cols = tables[0]
+        df = to_frame((None, cols), names)
+        rows, rt, order = rows.view("int64"), df[fd.rectype_idvar], list(rts)
+        # ipumspy concatenates its frames in record-type order, then sorts: pandas >= 3 keeps a RangeIndex only if
+        # the rows are evenly spaced and each record type's rows are one block in that order
+        df.index = pd.Index(rows)
+        if _blocks_in_order(rt.iloc[:1000], order):  # the prefix rules out the usual interleaved file cheaply
+            taken = pd.RangeIndex(1 << 62).take(rows)
+            if isinstance(taken, pd.RangeIndex) and _blocks_in_order(rt, order):
+                df.index = taken
+        return df
+    frames = {rt: to_frame(t, [d.name for d in ds]) for (rt, ds), t in zip(rts.items(), tables, strict=True)}
+
+    if dtype is not None:  # ported from ipumspy (MPL-2.0): per record type, cast from text; vars not in dtype stay text
+        for df in frames.values():
+            for col in df.columns:
+                t = pandas_dtype(dtype.get(col, pd.StringDtype()))
+                if df[col].dtype != t:
+                    # floats go via their text: implied decimals ("1475.59"), or non-integer data under Int64 (raises)
+                    src = df[col].astype(pd.StringDtype()) if df[col].dtype.kind == "f" else df[col]
+                    df[col] = src.astype(t)
+    return frames if as_dict else pd.concat(frames.values()).sort_index()
+
+
+def _blocks_in_order(rectype, rts):
+    """Whether each record type's rows are one block, blocks in `rts` order (or single rows in reverse order)."""
+    codes, uniques = pd.factorize(rectype)
+    d = np.diff(np.array([rts.index(str(u)) for u in uniques], dtype=np.int64)[codes])
+    return bool((d >= 0).all() or (d < 0).all())

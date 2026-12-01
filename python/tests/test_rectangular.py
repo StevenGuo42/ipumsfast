@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import RECT, TESTDATA, assert_same_frame, assert_same_outcome, fixture_paths, official
+from conftest import RECT, TESTDATA, assert_same_frame, assert_same_outcome, ddi_and_data, official
 from ipumspy import readers
 
 import ipumsfast
@@ -71,11 +71,6 @@ DTYPE_CASES = [
 
 def with_types(ddi, **overrides):
     return {**ddi.get_all_types(type_format="pandas_type"), **overrides}
-
-
-def ddi_and_data(name, form="gz"):
-    xml, data = fixture_paths(name, form)
-    return readers.read_ipums_ddi(xml), data
 
 
 @pytest.mark.parametrize("name", RECT)

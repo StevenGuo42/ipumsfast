@@ -1,4 +1,4 @@
-"""ipumspy Codebook -> core layout: column kinds, encoding check, data path, pandas' NA tokens."""
+"""ipumspy Codebook -> core layout: column kinds, record types, encoding check, data path, pandas' NA tokens."""
 
 from pathlib import Path
 
@@ -18,6 +18,19 @@ def kind_for(desc):
     if desc.vartype in ("numeric", "integer"):
         return "float64" if desc.shift else "int64_or_float"
     return "str"
+
+
+def rectype_descs(ddi, descs):
+    """{record type: its vars in DDI order}, for the record types ipumspy builds a frame for."""
+    # ported from ipumspy.readers._get_common_vars/_get_rectype_vars (MPL-2.0): a common var lists every
+    # record type; a record type with no vars of its own beyond the common ones gets no frame
+    rectypes = ddi.file_description.rectypes
+    common = {d.name for d in descs if sorted(d.rectype.split(" ")) == sorted(rectypes)}
+    return {
+        rt: [d for d in descs if d.name in common or d.rectype == rt]
+        for rt in rectypes
+        if any(d.rectype == rt for d in descs)
+    }
 
 
 def encoding_supported(enc):
