@@ -4,3 +4,5 @@ target/
 *.pyd
 r/ipumsfast/src/rust/target
 bench/data/
+__pycache__/
+*.pdb

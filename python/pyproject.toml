@@ -1,0 +1,23 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ipumsfast"
+version = "0.1.0"
+description = "Fast fixed-width reader for IPUMS microdata, compatible with ipumspy"
+license = "MPL-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "ipumspy>=0.10.0",
+    "pandas>=2.2.3",
+    "pyarrow",
+    "numpy",
+]
+
+[dependency-groups]
+dev = ["pytest", "maturin", "psutil"]
+
+[tool.maturin]
+module-name = "ipumsfast._core"
+python-source = "."
