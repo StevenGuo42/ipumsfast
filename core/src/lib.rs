@@ -3,6 +3,7 @@ mod assemble;
 mod field;
 mod parse;
 mod reader;
+#[allow(dead_code)] // consumed by the reader task
 mod source;
 mod spec;
 
