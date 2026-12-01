@@ -21,3 +21,7 @@ dev = ["pytest", "maturin", "psutil"]
 [tool.maturin]
 module-name = "ipumsfast._core"
 python-source = "."
+
+[tool.pytest.ini_options]
+# ipumspy warns on every read_ipums_ddi call that IPUMS data must be cited
+filterwarnings = ["ignore::ipumspy.readers.CitationWarning"]

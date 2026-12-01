@@ -1,0 +1,32 @@
+ipumsfast
+Copyright 2026 ipumsfast contributors. Licensed under the Mozilla Public License, version 2.0
+(see LICENSE).
+
+Third-party material
+====================
+
+testdata/ holds IPUMS example extracts (DDI codebooks *.xml and data files *.dat.gz / *.csv.gz),
+copied unchanged from the test fixtures of two IPUMS packages:
+
+- ipumspy (https://github.com/ipums/ipumspy), tests/fixtures/:
+  atus_00034, atus_00035, cps_00006 (.xml, .dat.gz, .csv.gz), cps_00361, cps_00421,
+  meps_00019, meps_00045, usa_00172.
+  Copyright 2021 Regents of the University of Minnesota. Licensed under the Mozilla Public
+  License, version 2.0.
+
+- ipumsr (https://github.com/ipums/ipumsr), inst/extdata/:
+  cps_00097, cps_00157, cps_00158 (.xml, .csv.gz), cps_00159, cps_00160.
+  Copyright Institute for Social Research and Data Innovation, University of Minnesota.
+  Licensed under the Mozilla Public License, version 2.0.
+
+Parts of python/ipumsfast port logic from ipumspy (readers.py, fileutils.py); each such spot
+carries a one-line attribution comment.
+
+IPUMS data conditions
+=====================
+
+The data in testdata/ come from IPUMS (https://www.ipums.org) and are subject to the IPUMS
+conditions of use, stated in each DDI codebook's <conditions> and <citReq> elements. In short:
+no fees may be charged for use or distribution of the data; cite IPUMS appropriately, using the
+citation given in the codebook; and report publications that use the data to the IPUMS
+bibliography (https://bibliography.ipums.org/).
