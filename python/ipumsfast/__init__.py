@@ -1,6 +1,8 @@
 """Fast drop-in replacements for ipumspy's fixed-width microdata readers."""
 
+import io
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -9,9 +11,9 @@ from pandas.api.types import pandas_dtype
 
 from . import _core
 from ._frames import to_frame
-from ._layout import PY_NA_TOKENS, kind_for, rectype_descs, resolve_data_path
+from ._layout import PY_NA_TOKENS, encoding_supported, kind_for, rectype_descs, resolve_data_path
 
-__all__ = ["read_microdata", "read_hierarchical_microdata"]
+__all__ = ["read_microdata", "read_hierarchical_microdata", "patch", "FallbackWarning"]
 
 # captured at import so the fallbacks still reach ipumspy after patch() replaces these
 _ORIG = {
@@ -20,12 +22,43 @@ _ORIG = {
 }
 
 
+class FallbackWarning(UserWarning):
+    """The input is not supported by ipumsfast, so ipumspy's own reader was used."""
+
+
+def patch():
+    """Make `ipumspy.readers.read_microdata` and `read_hierarchical_microdata` these functions."""
+    readers.read_microdata = read_microdata
+    readers.read_hierarchical_microdata = read_hierarchical_microdata
+
+
+def _fallback(name, args, ddi, filename, encoding, kwargs):
+    """If the input is unsupported: warn and return ipumspy's result for `args`; else the sentinel None-tuple."""
+    if isinstance(filename, io.IOBase):
+        reason = "an open file object was passed"
+    elif {".csv", ".parquet"} & set(Path(filename or ddi.file_description.filename).suffixes):
+        reason = "csv and parquet files are not supported"
+    elif set(kwargs) - {"nrows"}:
+        reason = f"unsupported argument(s) {sorted(set(kwargs) - {'nrows'})}"
+    elif not encoding_supported(encoding or ddi.file_description.encoding):
+        reason = f"encoding {encoding or ddi.file_description.encoding!r} is not a supported single-byte encoding"
+    else:
+        return None
+    warnings.warn(
+        f"ipumsfast: {reason}; using ipumspy's reader instead (this can be slow for large files)",
+        FallbackWarning, stacklevel=3,
+    )
+    return (_ORIG[name](*args, **kwargs),)
+
+
 def read_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, **kwargs):
     """`ipumspy.readers.read_microdata` for .dat/.dat.gz files, read in parallel.
 
     Same arguments and result, except that string columns without a user dtype are
     `pd.StringDtype("pyarrow")`.
     """
+    if fb := _fallback("read_microdata", (ddi, filename, encoding, subset, dtype), ddi, filename, encoding, kwargs):
+        return fb[0]
     if ddi.file_description.structure == "hierarchical":
         return _ORIG["read_microdata"](ddi, filename, encoding, subset, dtype, **kwargs)
     descs = [d for d in ddi.data_description if subset is None or d.name in subset]
@@ -67,6 +100,10 @@ def read_hierarchical_microdata(ddi, filename=None, encoding=None, subset=None, 
     Same arguments and result, except that string columns without a user dtype are
     `pd.StringDtype("pyarrow")`.
     """
+    if fb := _fallback(
+        "read_hierarchical_microdata", (ddi, filename, encoding, subset, dtype, as_dict), ddi, filename, encoding, kwargs
+    ):
+        return fb[0]
     fd = ddi.file_description
     if fd.structure == "rectangular":
         return _ORIG["read_hierarchical_microdata"](ddi, filename, encoding, subset, dtype, as_dict, **kwargs)
