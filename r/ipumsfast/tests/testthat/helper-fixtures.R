@@ -1,0 +1,35 @@
+RECT <- c("atus_00034", "cps_00006", "cps_00361", "meps_00019", "usa_00172", "cps_00097", "cps_00157", "cps_00160")
+HIER <- c("atus_00035", "cps_00421", "meps_00045", "cps_00159")
+td <- test_path("../../../../testdata")
+
+# paths to testdata/<name>.xml and its data: the .dat.gz, or a gunzipped .dat in tempdir()
+fx <- function(name, form = "gz") {
+  data <- file.path(td, paste0(name, ".dat.gz"))
+  if (form == "dat") {
+    dat <- file.path(tempdir(), paste0(name, ".dat"))
+    if (!file.exists(dat)) {
+      src <- gzfile(data, "rb"); dst <- file(dat, "wb")
+      repeat { b <- readBin(src, "raw", 1e6); if (!length(b)) break; writeBin(b, dst) }
+      close(src); close(dst)
+    }
+    data <- dat
+  }
+  list(xml = file.path(td, paste0(name, ".xml")), data = data)
+}
+
+# value plus warning texts, so warnings are compared too without leaking into the test output
+run <- function(expr) {
+  w <- character()
+  value <- withCallingHandlers(expr, warning = function(c) {
+    w <<- c(w, conditionMessage(c)); invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = w)
+}
+
+# ipumsr's result via run(), or skip() with its error
+official <- function(..., reader = ipumsr::read_ipums_micro) {
+  tryCatch(run(reader(...)), error = function(e) skip(paste("ipumsr errors:", conditionMessage(e))))
+}
+
+# the error message of expr, to compare with ipumsr's
+err <- function(expr) tryCatch({ expr; NA_character_ }, error = conditionMessage)

@@ -17,9 +17,7 @@ Depends:
 Imports:
     rlang,
     tidyselect,
-    tibble,
-    dplyr,
-    purrr
+    tools
 Suggests:
     callr,
     testthat (>= 3.0.0),

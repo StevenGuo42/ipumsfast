@@ -147,3 +147,69 @@ short_conditions_text <- function(ddi) {
     "Use command `ipums_conditions()` for more details."
   )
 }
+
+# Ported from ipumsr R/micro_read_helpers.R get_rt_ddi.
+get_rt_ddi <- function(ddi) {
+  out <- ddi
+  if (is.null(out$rectype_idvar)) {
+    return(NULL)
+  }
+
+  out$var_info <- out$var_info[out$var_info$var_name == out$rectype_idvar, ]
+
+  out
+}
+
+# Ported from ipumsr R/micro_read_helpers.R ddi_to_rtinfo; returns the record-type field as the
+# core's 0-based start and exclusive end (-1, -1 for rectangular) instead of a hipread::hip_rt().
+ddi_to_rtinfo <- function(ddi) {
+  if (is.null(ddi) || ddi$file_type == "rectangular") {
+    out <- c(-1L, -1L)
+  } else if (ddi$file_type == "hierarchical") {
+    rec_vinfo <- ddi$var_info[ddi$var_info$var_name == ddi$rectype_idvar, ]
+
+    if (nrow(rec_vinfo) > 1) {
+      rlang::abort("Cannot support multiple rectype id variables.")
+    }
+
+    out <- c(rec_vinfo$start - 1L, rec_vinfo$end)
+  } else {
+    rlang::abort(paste0("Unexpected file type: \"", ddi$file_type, "\""))
+  }
+  out
+}
+
+# Ported from ipumsr R/micro_read_helpers.R rectype_label_names.
+rectype_label_names <- function(cur_names, ddi) {
+  # If value labels for rectype are available use them to name data.frames
+  rt_lbls <- ddi$var_info$val_labels[[
+    which(ddi$var_info$var_name == ddi$rectype_idvar)
+  ]]
+
+  matched_lbls <- match(cur_names, rt_lbls$val)
+  # If any don't match, don't rename for fear of making thing worse
+  if (any(is.na(matched_lbls))) {
+    return(cur_names)
+  }
+
+  rt_lbls <- rt_lbls$lbl[matched_lbls]
+  # Clean up value labels a bit though:
+  rt_lbls <- toupper(rt_lbls)
+  rt_lbls <- fostr_replace_all(rt_lbls, " RECORD$", "")
+  rt_lbls <- fostr_replace_all(rt_lbls, "[[:blank:]]", "_")
+
+  rt_lbls
+}
+
+# Ported from ipumsr R/utils.R fostr_replace_all.
+fostr_replace_all <- function(string, pattern, replacement) {
+  gsub(pattern, replacement, string)
+}
+
+# Whether ipumsr reads this data rather than us: CSV data (`found` is the resolved data file, or
+# the error from resolving it), or a DDI encoding that isn't single-byte.
+ipumsr_reads <- function(found, ddi) {
+  single_byte <- c("iso-8859-1", "iso8859-1", "latin1", "latin-1", "us-ascii", "ascii")
+  !inherits(found, "error") &&
+    (ipums_file_ext(found) %in% c(".csv", ".csv.gz") || !isTRUE(tolower(ddi$file_encoding) %in% single_byte))
+}

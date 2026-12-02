@@ -55,7 +55,7 @@ If \code{lower_vars = TRUE} and \code{vars} is specified, \code{vars} should ref
 lowercase column names.}
 }
 \value{
-A \code{\link[tibble:tbl_df-class]{tibble}}, as from \code{\link[ipumsr:read_ipums_micro]{ipumsr::read_ipums_micro()}}.
+A tibble, as from \code{\link[ipumsr:read_ipums_micro]{ipumsr::read_ipums_micro()}}.
 }
 \description{
 A drop-in replacement for \code{\link[ipumsr:read_ipums_micro]{ipumsr::read_ipums_micro()}} that reads fixed-width
