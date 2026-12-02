@@ -105,3 +105,72 @@ def test_ctrl_c_interrupts_read(tmp_path):
         assert end - start < 0.5 * full  # proof the read was cancelled, not run to completion
     finally:
         path.unlink()
+
+
+def stream_args(path, columns=BASE, max_rows=None):
+    return (str(path), columns, None, [], "tables", NA_TOKENS, "missing", "error", False, max_rows)
+
+
+def test_stream_batches_concatenate_to_read():
+    from conftest import fixture_paths
+
+    _, data = fixture_paths("cps_00006", "dat")
+    cols = [("A", 0, 4, "int64_or_float", 0), ("B", 4, 12, "int64_or_float", 0), ("C", 12, 20, "float64", 0), ("S", 20, 25, "str", 0)]
+    tables, _ = _core.read(str(data), cols, None, [], "tables", NA_TOKENS, "missing", "error", False, None)
+    expected = to_frame(tables[0], ["A", "B", "C", "S"], None)
+    stream = _core.Stream(*stream_args(data, cols))
+    frames = []
+    while (b := stream.next_batch(7)) is not None:
+        tabs, _, lines = b
+        frame = to_frame(tabs[0], ["A", "B", "C", "S"], None)
+        assert lines == len(frame)
+        frames.append(frame)
+    assert len(frames) > 1
+    pd.testing.assert_frame_equal(pd.concat(frames, ignore_index=True), expected)
+
+
+def test_stream_close_is_idempotent(tmp_path):
+    stream = _core.Stream(*stream_args(write(tmp_path, "0001  1.0abc\n")))
+    stream.close()
+    stream.close()
+    with pytest.raises(ValueError, match="stream is closed"):
+        stream.next_batch(1)
+
+
+def test_stream_ctrl_c(tmp_path):
+    digits = bytes(48 + b % 10 for b in range(256))
+    raw = os.urandom(1_000_000).translate(digits)
+    member = gzip.compress(b"".join(raw[i : i + 100] + b"\n" for i in range(0, 999_900, 101)), 1)
+    path = tmp_path / "big.dat.gz"
+    try:
+        with open(path, "wb") as f:
+            for _ in range(600):
+                f.write(member)
+        stream = _core.Stream(*stream_args(path))
+        fired = []
+        timer = threading.Timer(0.3, lambda: (fired.append(time.perf_counter()), _thread.interrupt_main()))
+        timer.start()
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                stream.next_batch(10**12)
+        finally:
+            timer.cancel()
+            timer.join()
+        assert time.perf_counter() - fired[0] < 1.0
+        with pytest.raises(ValueError, match="stream is closed"):
+            stream.next_batch(1)
+    finally:
+        path.unlink()
+
+
+def test_exit_with_open_stream(tmp_path):
+    import subprocess
+    import sys
+
+    path = write(tmp_path, "0001  1.0abc\n" * 100)
+    code = (
+        "from ipumsfast import _core\n"
+        f"s = _core.Stream({str(path)!r}, {BASE!r}, None, [], 'tables', {NA_TOKENS!r}, 'missing', 'error', False, None)\n"
+        "assert s.next_batch(10) is not None\n"
+    )
+    assert subprocess.run([sys.executable, "-c", code], timeout=30).returncode == 0

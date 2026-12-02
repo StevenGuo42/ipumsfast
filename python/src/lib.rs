@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-use ipumsfast_core::{BadValue, ColumnData, ColumnSpec, Kind, Layout, ReadError, ReadOptions, RecordType, Shape, ShortLine};
+use ipumsfast_core::{BadValue, Batching, ReadOutput, ColumnData, ColumnSpec, Kind, Layout, ReadError, ReadOptions, RecordType, Shape, ShortLine};
 use numpy::PyArray1;
 use pyo3::exceptions::{PyKeyboardInterrupt, PyValueError};
 use pyo3::prelude::*;
@@ -27,6 +27,25 @@ fn read<'py>(
     trim_rectype: bool,
     max_rows: Option<u64>,
 ) -> PyResult<(Tables<'py>, Vec<String>)> {
+    let (layout, opts, cancel) =
+        build(columns, rectype_field, record_types, shape, na_tokens, short_line, bad_value, trim_rectype, max_rows)?;
+    let rectangular = layout.rectype_field.is_none();
+    let out = run_cancellable(py, &cancel, move || ipumsfast_core::read(&path, &layout, &opts))?.map_err(core_err)?;
+    convert(py, out, rectangular)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build(
+    columns: Vec<(String, usize, usize, String, u32)>,
+    rectype_field: Option<(usize, usize)>,
+    record_types: Vec<(String, Vec<usize>)>,
+    shape: &str,
+    na_tokens: Vec<String>,
+    short_line: &str,
+    bad_value: &str,
+    trim_rectype: bool,
+    max_rows: Option<u64>,
+) -> PyResult<(Layout, ReadOptions, Arc<AtomicBool>)> {
     let columns = columns
         .into_iter()
         .map(|(name, start, end, kind, decimals)| {
@@ -73,11 +92,19 @@ fn read<'py>(
         cancel: Some(cancel.clone()),
         ..ReadOptions::default() // keeps IPUMSFAST_CHUNK_BYTES
     };
-    let rectangular = layout.rectype_field.is_none();
+    Ok((layout, opts, cancel))
+}
 
+/// Run `f` on a worker thread with the GIL released, polling for Ctrl-C; on Ctrl-C set `cancel`, join the
+/// worker (it stops within a chunk), drop its result and raise.
+fn run_cancellable<T: Send + 'static>(
+    py: Python<'_>,
+    cancel: &AtomicBool,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> PyResult<T> {
     let (tx, mut rx) = mpsc::channel();
     let worker = std::thread::spawn(move || {
-        let _ = tx.send(ipumsfast_core::read(&path, &layout, &opts));
+        let _ = tx.send(f());
     });
     let received = loop {
         // Receiver isn't Sync, so it moves into the GIL-free closure and back out
@@ -92,19 +119,25 @@ fn read<'py>(
                 }
             }
             // the worker panicked; join below re-raises it
-            Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(Err(ReadError::Cancelled)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break Err(PyKeyboardInterrupt::new_err("worker panicked")),
         }
     };
-    // always join, so no reader thread outlives this call (it stops within a chunk once cancelled)
+    // always join, so no reader thread outlives this call
     if let Err(panic) = py.detach(|| worker.join()) {
         std::panic::resume_unwind(panic);
     }
-    let out = received?.map_err(|e| match e {
+    received
+}
+
+fn core_err(e: ReadError) -> PyErr {
+    match e {
         ReadError::Io(e) => e.into(), // OSError, or its subclass such as FileNotFoundError
         ReadError::Cancelled => PyKeyboardInterrupt::new_err(e.to_string()),
         e => PyValueError::new_err(e.to_string()),
-    })?;
+    }
+}
 
+fn convert<'py>(py: Python<'py>, out: ReadOutput, rectangular: bool) -> PyResult<(Tables<'py>, Vec<String>)> {
     let tables = out
         .tables
         .into_iter()
@@ -115,6 +148,60 @@ fn read<'py>(
         })
         .collect::<PyResult<_>>()?;
     Ok((tables, out.warnings))
+}
+
+/// Streaming reader: `next_batch(n)` returns the next n records as `(tables, warnings, lines)`, `None` at the end.
+#[pyclass]
+struct Stream {
+    // taken out while a batch runs on the worker thread; None once closed
+    inner: Mutex<Option<ipumsfast_core::Stream>>,
+    cancel: Arc<AtomicBool>,
+    rectangular: bool,
+}
+
+#[pymethods]
+impl Stream {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        path: PathBuf,
+        columns: Vec<(String, usize, usize, String, u32)>,
+        rectype_field: Option<(usize, usize)>,
+        record_types: Vec<(String, Vec<usize>)>,
+        shape: &str,
+        na_tokens: Vec<String>,
+        short_line: &str,
+        bad_value: &str,
+        trim_rectype: bool,
+        max_rows: Option<u64>,
+    ) -> PyResult<Self> {
+        let (layout, opts, cancel) =
+            build(columns, rectype_field, record_types, shape, na_tokens, short_line, bad_value, trim_rectype, max_rows)?;
+        let rectangular = layout.rectype_field.is_none();
+        let stream = ipumsfast_core::Stream::open(&path, layout, opts, Batching::Rows).map_err(core_err)?;
+        Ok(Stream { inner: Mutex::new(Some(stream)), cancel, rectangular })
+    }
+
+    fn next_batch<'py>(&self, py: Python<'py>, n: u64) -> PyResult<Option<(Tables<'py>, Vec<String>, u64)>> {
+        let mut stream = self.inner.lock().unwrap().take().ok_or_else(|| PyValueError::new_err("stream is closed"))?;
+        // on Ctrl-C the stream moves into the worker and is dropped there: thread joined, file closed
+        let (stream, result) = run_cancellable(py, &self.cancel, move || {
+            let r = stream.next_batch(n);
+            (stream, r)
+        })?;
+        *self.inner.lock().unwrap() = Some(stream);
+        match result.map_err(core_err)? {
+            None => Ok(None),
+            Some(b) => {
+                let (tables, warnings) = convert(py, b.output, self.rectangular)?;
+                Ok(Some((tables, warnings, b.lines)))
+            }
+        }
+    }
+
+    fn close(&self) {
+        self.inner.lock().unwrap().take();
+    }
 }
 
 fn invalid(what: &str, value: &str) -> PyErr {
@@ -147,5 +234,6 @@ fn column(py: Python<'_>, c: ColumnData) -> PyResult<Bound<'_, PyTuple>> {
 
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Stream>()?;
     m.add_function(wrap_pyfunction!(read, m)?)
 }
