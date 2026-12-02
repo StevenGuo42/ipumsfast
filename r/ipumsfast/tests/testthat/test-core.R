@@ -36,6 +36,20 @@ test_that("strings are UTF-8 with NA where missing; bad values warn", {
   expect_identical(long$tables[[1]][[3]], c(NA, "éx", "b", ""))
 })
 
+test_that("NUL bytes from the file reach R warnings escaped", {
+  f <- withr::local_tempfile()
+  writeBin(c(charToRaw("0012123450bc\n00"), as.raw(0), charToRaw("3     9x \n")), f)
+  out <- rect(f)
+  expect_identical(out$tables[[1]][[1]], c(12L, NA))
+  expect_match(out$warnings, "In variable 'ID', could not convert 1 values to integer; Values (and row numbers) of first 1 failures: '00\\03' (2)", fixed = TRUE)
+  h <- withr::local_tempfile()
+  writeBin(c(charToRaw("H1\n"), as.raw(0), charToRaw("1\n")), h)
+  out <- fwf_read(h, c("RT", "N"), c(0L, 1L), c(1L, 2L), c("str", "int32"), c(0L, 0L), 0L, 1L, "H", list(1:2),
+                  "tables", -1)
+  expect_identical(out$tables[[1]], list("H", 1L))
+  expect_identical(out$warnings, "Data has unknown record type '\\0'")
+})
+
 test_that("bad arguments are R errors, not crashes", {
   f <- withr::local_tempfile(lines = "0012123450bc")
   expect_error(fwf_read(f, "A", 0L, c(1L, 2L), "int32", 0L, -1L, -1L, character(), list(), "tables", -1),

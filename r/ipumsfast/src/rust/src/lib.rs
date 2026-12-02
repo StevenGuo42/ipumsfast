@@ -49,10 +49,12 @@ fn fwf_read(
             let cols = t.columns.into_iter().map(column).collect::<Res<Vec<_>>>()?;
             tables.push(List::from_values(cols));
         }
-        Ok(list!(tables = List::from_values(tables), n = n, warnings = out.warnings))
+        // warnings quote raw field bytes; a NUL would make mkChar raise an R error (a longjmp through Rust)
+        let warnings: Vec<String> = out.warnings.iter().map(|w| w.replace('\0', "\\0")).collect();
+        Ok(list!(tables = List::from_values(tables), n = n, warnings = warnings))
     };
-    // extendr passes the message to Rf_error as a format string
-    read().map_err(|e| e.replace('%', "%%"))
+    // extendr passes the message to Rf_error as a format string, via a CString that can't hold a NUL
+    read().map_err(|e| e.replace('%', "%%").replace('\0', "\\0"))
 }
 
 #[allow(clippy::too_many_arguments)]
