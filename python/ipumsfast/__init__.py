@@ -140,7 +140,11 @@ def read_hierarchical_microdata(ddi, filename=None, encoding=None, subset=None, 
         # ipumspy concatenates its frames in record-type order, then sorts: pandas >= 3 keeps a RangeIndex only if
         # the rows are evenly spaced and each record type's rows are one block in that order
         df.index = pd.Index(rows)
-        if len(rts) == 1 or not len(rows):  # one frame, or only empty ones: their index, which pandas < 3 keeps too
+        # one frame, or only empty ones: their filtered index, as row_index gives it.
+        # shortcut: as in row_index, lines of record types not read (skipped or unknown) aren't counted, so on
+        # pandas < 3 a file with lines but none of a record type read gets RangeIndex(0) where ipumspy has
+        # Index([]); have the core count lines if needed
+        if len(rts) == 1 or not len(rows):
             df.index = row_index(rows, len(rows))
         elif _blocks_in_order(rt.iloc[:1000], order):  # the prefix rules out the usual interleaved file cheaply
             taken = pd.RangeIndex(1 << 62).take(rows)

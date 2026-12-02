@@ -13,14 +13,14 @@ This is a community package, not an official IPUMS one. It is not made or suppor
 
 ## Install
 
-Python 3.11 or later:
+Python 3.11 or later, from PyPI (after release):
 
 ```
 pip install ipumsfast
 ```
 
 R 4.2 or later. That is the oldest R the Rust bindings ([extendr](https://extendr.rs/)) support;
-ipumsr itself still runs on R 4.1. From r-universe, which has prebuilt binaries:
+ipumsr itself still runs on R 4.1. From r-universe (once r-universe is set up):
 
 ```r
 install.packages("ipumsfast", repos = c("https://stevenguo42.r-universe.dev", "https://cloud.r-project.org"))
@@ -28,7 +28,8 @@ install.packages("ipumsfast", repos = c("https://stevenguo42.r-universe.dev", "h
 
 or from CRAN (after release): `install.packages("ipumsfast")`.
 
-The Python wheels and the r-universe binaries need no Rust. Building from source needs Rust 1.83 or later.
+The Python wheels and r-universe's binaries will need no Rust. Building from source needs Rust 1.83 or later
+for R, and 1.85 or later for the Python sdist (pyo3 0.30).
 
 ## Use
 
@@ -39,6 +40,8 @@ from ipumsfast import read_microdata, read_hierarchical_microdata
 # or
 import ipumsfast; ipumsfast.patch()
 ```
+
+Code that did `from ipumspy.readers import read_microdata` before `patch()` keeps the old function.
 
 R: attach ipumsfast. It attaches ipumsr, and its two readers mask ipumsr's.
 

@@ -8,6 +8,8 @@ This is a community package, not an official IPUMS one. See the
 
 ## Install
 
+From PyPI (after release):
+
 ```
 pip install ipumsfast
 ```

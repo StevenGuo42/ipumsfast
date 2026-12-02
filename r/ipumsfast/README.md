@@ -10,7 +10,7 @@ This is a community package, not an official IPUMS one. See the
 
 ## Install
 
-From r-universe, which has prebuilt binaries:
+From r-universe (once r-universe is set up):
 
 ```r
 install.packages("ipumsfast", repos = c("https://stevenguo42.r-universe.dev", "https://cloud.r-project.org"))

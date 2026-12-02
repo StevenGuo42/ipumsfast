@@ -2,6 +2,9 @@ RECT <- c("atus_00034", "cps_00006", "cps_00361", "meps_00019", "usa_00172", "cp
 HIER <- c("atus_00035", "cps_00421", "meps_00045", "cps_00159")
 # the repository's testdata/; R CMD check runs from a copy elsewhere, so it needs IPUMSFAST_TESTDATA
 td <- Sys.getenv("IPUMSFAST_TESTDATA", test_path("../../../../testdata"))
+if (Sys.getenv("IPUMSFAST_TESTDATA") != "" && !dir.exists(td)) {
+  stop("IPUMSFAST_TESTDATA is set but is not a directory: ", td) # not a silent skip of every fixture test
+}
 
 # paths to testdata/<name>.xml and its data: the .dat.gz, or a gunzipped .dat in tempdir()
 fx <- function(name, form = "gz") {
