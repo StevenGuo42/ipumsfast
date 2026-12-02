@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ipumsfast_core::{BadValue, Batching, ReadOutput, ColumnData, ColumnSpec, Kind, Layout, ReadError, ReadOptions, RecordType, Shape, ShortLine};
 use numpy::PyArray1;
-use pyo3::exceptions::{PyKeyboardInterrupt, PyValueError};
+use pyo3::exceptions::{PyKeyboardInterrupt, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
@@ -119,6 +119,7 @@ fn run_cancellable<T: Send + 'static>(
                 }
             }
             // the worker panicked; join below re-raises it
+            // placeholder only: resume_unwind below always overrides it
             Err(mpsc::RecvTimeoutError::Disconnected) => break Err(PyKeyboardInterrupt::new_err("worker panicked")),
         }
     };
@@ -126,6 +127,8 @@ fn run_cancellable<T: Send + 'static>(
     if let Err(panic) = py.detach(|| worker.join()) {
         std::panic::resume_unwind(panic);
     }
+    // after a cancel `rx` may still hold the worker's result (e.g. a Stream): drop it without the GIL
+    py.detach(move || drop(rx));
     received
 }
 
@@ -150,11 +153,16 @@ fn convert<'py>(py: Python<'py>, out: ReadOutput, rectangular: bool) -> PyResult
     Ok((tables, out.warnings))
 }
 
+enum State {
+    Open(ipumsfast_core::Stream),
+    Busy, // a next_batch holds the core stream on its worker thread
+    Closed,
+}
+
 /// Streaming reader: `next_batch(n)` returns the next n records as `(tables, warnings, lines)`, `None` at the end.
 #[pyclass]
 struct Stream {
-    // taken out while a batch runs on the worker thread; None once closed
-    inner: Mutex<Option<ipumsfast_core::Stream>>,
+    state: Mutex<State>,
     cancel: Arc<AtomicBool>,
     rectangular: bool,
 }
@@ -179,17 +187,39 @@ impl Stream {
             build(columns, rectype_field, record_types, shape, na_tokens, short_line, bad_value, trim_rectype, max_rows)?;
         let rectangular = layout.rectype_field.is_none();
         let stream = ipumsfast_core::Stream::open(&path, layout, opts, Batching::Rows).map_err(core_err)?;
-        Ok(Stream { inner: Mutex::new(Some(stream)), cancel, rectangular })
+        Ok(Stream { state: Mutex::new(State::Open(stream)), cancel, rectangular })
     }
 
     fn next_batch<'py>(&self, py: Python<'py>, n: u64) -> PyResult<Option<(Tables<'py>, Vec<String>, u64)>> {
-        let mut stream = self.inner.lock().unwrap().take().ok_or_else(|| PyValueError::new_err("stream is closed"))?;
-        // on Ctrl-C the stream moves into the worker and is dropped there: thread joined, file closed
-        let (stream, result) = run_cancellable(py, &self.cancel, move || {
+        let prev = std::mem::replace(&mut *self.state.lock().unwrap(), State::Busy); // guard dropped here
+        let mut stream = match prev {
+            State::Open(s) => s,
+            State::Busy => return Err(PyRuntimeError::new_err("stream is busy")),
+            State::Closed => {
+                *self.state.lock().unwrap() = State::Closed;
+                return Err(PyValueError::new_err("stream is closed"));
+            }
+        };
+        let (stream, result) = match run_cancellable(py, &self.cancel, move || {
             let r = stream.next_batch(n);
             (stream, r)
-        })?;
-        *self.inner.lock().unwrap() = Some(stream);
+        }) {
+            Ok(x) => x,
+            Err(e) => {
+                // Ctrl-C: run_cancellable already joined and dropped the stream
+                *self.state.lock().unwrap() = State::Closed;
+                return Err(e);
+            }
+        };
+        let mut state = self.state.lock().unwrap();
+        if matches!(*state, State::Closed) {
+            // close() ran meanwhile: it could only mark and cancel; drop (join, close file) here, GIL released
+            drop(state);
+            py.detach(move || drop(stream));
+            return Err(PyValueError::new_err("stream is closed"));
+        }
+        *state = State::Open(stream);
+        drop(state);
         match result.map_err(core_err)? {
             None => Ok(None),
             Some(b) => {
@@ -199,8 +229,12 @@ impl Stream {
         }
     }
 
-    fn close(&self) {
-        self.inner.lock().unwrap().take();
+    /// Idempotent. While a `next_batch` is in flight it only marks the stream closed and cancels that batch (joining
+    /// here could deadlock on the GIL); the batch then drops the stream before returning.
+    fn close(&self, py: Python<'_>) {
+        self.cancel.store(true, Relaxed);
+        let old = std::mem::replace(&mut *self.state.lock().unwrap(), State::Closed);
+        py.detach(move || drop(old));
     }
 }
 

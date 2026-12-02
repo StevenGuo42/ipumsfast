@@ -163,14 +163,61 @@ def test_stream_ctrl_c(tmp_path):
         path.unlink()
 
 
+def big_file(tmp_path):
+    digits = bytes(48 + b % 10 for b in range(256))
+    raw = os.urandom(1_000_000).translate(digits)
+    member = gzip.compress(b"".join(raw[i : i + 100] + b"\n" for i in range(0, 999_900, 101)), 1)
+    path = tmp_path / "big.dat.gz"
+    with open(path, "wb") as f:
+        for _ in range(600):
+            f.write(member)
+    return path
+
+
+def test_close_from_another_thread_during_next_batch(tmp_path):
+    import psutil
+
+    path = big_file(tmp_path)
+    try:
+        stream = _core.Stream(*stream_args(path))
+        threading.Timer(0.3, stream.close).start()
+        start = time.perf_counter()
+        with pytest.raises((ValueError, KeyboardInterrupt)):
+            stream.next_batch(10**12)
+        assert time.perf_counter() - start < 2.0
+        with pytest.raises(ValueError, match="stream is closed"):
+            stream.next_batch(1)
+        assert not [f for f in psutil.Process().open_files() if f.path.endswith("big.dat.gz")]
+    finally:
+        path.unlink()
+
+
+def test_concurrent_next_batch_is_busy(tmp_path):
+    path = big_file(tmp_path)
+    try:
+        stream = _core.Stream(*stream_args(path))
+        t = threading.Thread(target=lambda: pytest.raises(ValueError, stream.next_batch, 10**12))
+        t.start()
+        time.sleep(0.3)
+        try:
+            with pytest.raises(RuntimeError, match="stream is busy"):
+                stream.next_batch(1)
+        finally:
+            stream.close()
+            t.join()
+    finally:
+        path.unlink()
+
+
 def test_exit_with_open_stream(tmp_path):
     import subprocess
     import sys
 
-    path = write(tmp_path, "0001  1.0abc\n" * 100)
+    path = write(tmp_path, "0001  1.0abc\n" * 20000)  # many 4096-byte chunks: the reader blocks on a full channel
     code = (
         "from ipumsfast import _core\n"
         f"s = _core.Stream({str(path)!r}, {BASE!r}, None, [], 'tables', {NA_TOKENS!r}, 'missing', 'error', False, None)\n"
         "assert s.next_batch(10) is not None\n"
     )
-    assert subprocess.run([sys.executable, "-c", code], timeout=30).returncode == 0
+    env = {**os.environ, "IPUMSFAST_CHUNK_BYTES": "4096"}
+    assert subprocess.run([sys.executable, "-c", code], timeout=30, env=env).returncode == 0
