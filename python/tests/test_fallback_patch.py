@@ -69,6 +69,7 @@ def test_csv_and_kwarg_fall_back_hierarchical(monkeypatch):
 def test_patch_replaces_ipumspy_readers_and_fallback_still_reaches_original(monkeypatch):
     monkeypatch.setattr(readers, "read_microdata", readers.read_microdata)
     monkeypatch.setattr(readers, "read_hierarchical_microdata", readers.read_hierarchical_microdata)
+    monkeypatch.setattr(readers, "read_microdata_chunked", readers.read_microdata_chunked)
     ipumsfast.patch()
     ipumsfast.patch()  # idempotent
     assert readers.read_microdata is ipumsfast.read_microdata

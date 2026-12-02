@@ -7,18 +7,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from ipumspy import readers
-from pandas.api.types import pandas_dtype
+from pandas.api.types import is_float, is_integer, pandas_dtype
 
 from . import _core
 from ._frames import row_index, to_frame
 from ._layout import PY_NA_TOKENS, encoding_supported, kind_for, rectype_descs, resolve_data_path
 
-__all__ = ["read_microdata", "read_hierarchical_microdata", "patch", "FallbackWarning"]
+__all__ = ["read_microdata", "read_microdata_chunked", "read_hierarchical_microdata", "patch", "FallbackWarning"]
 
 # captured at import so the fallbacks still reach ipumspy after patch() replaces these
 _ORIG = {
     "read_microdata": readers.read_microdata,
     "read_hierarchical_microdata": readers.read_hierarchical_microdata,
+    "read_microdata_chunked": readers.read_microdata_chunked,
 }
 
 
@@ -27,9 +28,10 @@ class FallbackWarning(UserWarning):
 
 
 def patch():
-    """Make `ipumspy.readers.read_microdata` and `read_hierarchical_microdata` these functions."""
+    """Make `ipumspy.readers.read_microdata`, `read_hierarchical_microdata` and `read_microdata_chunked` these."""
     readers.read_microdata = read_microdata
     readers.read_hierarchical_microdata = read_hierarchical_microdata
+    readers.read_microdata_chunked = read_microdata_chunked
 
 
 def _fallback(name, args, ddi, filename, encoding, kwargs):
@@ -42,6 +44,8 @@ def _fallback(name, args, ddi, filename, encoding, kwargs):
         reason = f"unsupported argument(s) {sorted(set(kwargs) - {'nrows'})}"
     elif not encoding_supported(encoding or ddi.file_description.encoding):
         reason = f"encoding {encoding or ddi.file_description.encoding!r} is not a supported single-byte encoding"
+    elif name == "read_microdata_chunked" and ddi.file_description.structure == "hierarchical":
+        reason = "hierarchical files are not supported by the chunked reader"
     else:
         return None
     warnings.warn(
@@ -61,6 +65,47 @@ def read_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, *
         return fb[0]
     if ddi.file_description.structure == "hierarchical":
         return _ORIG["read_microdata"](ddi, filename, encoding, subset, dtype, **kwargs)
+    descs, args = _rectangular(ddi, filename, subset, dtype, kwargs)
+    tables, _ = _core.read(**args)
+    df = to_frame(tables[0], [d.name for d in descs])
+    return df if dtype is None else _set_types(df, dtype)  # no dtype: strings stay Arrow-backed (the deviation)
+
+
+def read_microdata_chunked(ddi, filename=None, encoding=None, subset=None, chunksize=None, dtype=None, **kwargs):
+    """`ipumspy.readers.read_microdata_chunked` for rectangular .dat/.dat.gz files, each chunk read in parallel.
+
+    Same arguments and chunks, except that string columns without a user dtype are `pd.StringDtype("pyarrow")`.
+    """
+    if fb := _fallback(
+        "read_microdata_chunked", (ddi, filename, encoding, subset, chunksize, dtype), ddi, filename, encoding, kwargs
+    ):
+        yield from fb[0]
+        return
+    descs, args = _rectangular(ddi, filename, subset, dtype, kwargs)
+    names = [d.name for d in descs]
+    # as ipumspy: one dict decides every chunk's types, so a column once Float64 stays Float64; a user's is updated.
+    # Without one: ipumspy's pandas types, except that strings stay Arrow-backed (the deviation)
+    types = dtype if dtype is not None else {
+        d.name: pd.StringDtype("pyarrow") if kind_for(d) == "str" else d.pandas_type for d in descs
+    }
+    stream = _core.Stream(**args)
+    try:
+        chunksize = _validate_chunksize(chunksize)  # after opening the file, as pandas: a missing file wins
+        n = (1 << 64) - 1 if chunksize is None else min(chunksize, (1 << 64) - 1)  # None: the whole file, as pandas
+        start, first = 0, kwargs.get("nrows") != 0  # pandas yields its first chunk even when empty, unless nrows=0
+        while (batch := stream.next_batch(n)) is not None or first:
+            first = False
+            tables = batch[0] if batch else _core.read(**{**args, "max_rows": 0})[0]  # an empty file: empty columns
+            df = to_frame(tables[0], names)
+            df.index = pd.RangeIndex(start, start + len(df))  # pandas' chunks continue one RangeIndex
+            start += len(df)
+            yield _set_types(df, types)
+    finally:
+        stream.close()
+
+
+def _rectangular(ddi, filename, subset, dtype, kwargs):
+    """(descs, the `_core.read`/`_core.Stream` keyword arguments) for a rectangular read."""
     descs = [d for d in ddi.data_description if subset is None or d.name in subset]
     # ruling R9: a user dtype is cast from what ipumspy casts from (text, or floats after implied
     # decimals); a user Int64 is ipumspy's int-else-float rule, which int64_or_float already is
@@ -68,16 +113,16 @@ def read_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, *
     for d in descs:
         text = dtype is not None and not d.shift and dtype[d.name] != pd.Int64Dtype()
         columns.append((d.name, d.start, d.end, "str" if text else kind_for(d), d.shift or 0))
-    tables, _ = _core.read(
-        resolve_data_path(ddi, filename), columns, rectype_field=None, record_types=[], shape="tables",
+    return descs, dict(
+        path=resolve_data_path(ddi, filename), columns=columns, rectype_field=None, record_types=[], shape="tables",
         na_tokens=PY_NA_TOKENS, short_line="missing", bad_value="error", trim_rectype=True,
         max_rows=kwargs.get("nrows"),
     )
-    df = to_frame(tables[0], [d.name for d in descs])
 
-    if dtype is None:
-        return df  # string columns stay Arrow-backed: the documented deviation
-    # ported from ipumspy.readers._fix_float_dtypes (MPL-2.0); like it, updates the caller's dtype dict
+
+def _set_types(df, dtype):
+    """Cast `df` to `dtype` from the core's columns, as ipumspy casts; like it, updates `dtype` in place."""
+    # ported from ipumspy.readers._fix_float_dtypes (MPL-2.0)
     for col in df.columns:
         if dtype[col] == pd.Int64Dtype() and df[col].dtype != pd.Int64Dtype():
             if df[col].dtype == pd.Float64Dtype():  # the core read non-integer text (Float64 -> Int64 would truncate)
@@ -92,6 +137,20 @@ def read_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, *
         if df[col].dtype != pandas_dtype(t):
             df[col] = _cast(df[col], t)
     return df
+
+
+def _validate_chunksize(n):
+    """pandas' `validate_integer("chunksize", n, 1)` (BSD-3), as read_fwf applies it."""
+    msg = "'chunksize' must be an integer >=1"
+    if n is None:
+        return n
+    if is_float(n):
+        if int(n) != n:
+            raise ValueError(msg)
+        return int(n)
+    if not (is_integer(n) and n >= 1):
+        raise ValueError(msg)
+    return int(n)
 
 
 def read_hierarchical_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, as_dict=True, **kwargs):
