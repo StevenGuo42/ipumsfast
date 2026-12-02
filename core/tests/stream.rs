@@ -353,10 +353,59 @@ fn cancel_returns_cancelled() {
         let o = ReadOptions { cancel: Some(cancel.clone()), ..opts() };
         let mut s = Stream::open(f.path(), rect(Shape::Tables), o, batching).unwrap();
         assert!(matches!(s.next_batch(2), Err(ReadError::Cancelled)));
+        // the stream stays failed once cancelled
         cancel.store(false, Relaxed);
-        assert!(s.next_batch(2).unwrap().is_some());
-        cancel.store(true, Relaxed);
-        assert!(matches!(s.next_batch(2), Err(ReadError::Cancelled)));
+        assert!(matches!(s.next_batch(2), Err(ReadError::Failed(_))));
+    }
+}
+
+#[test]
+fn error_fails_the_stream() {
+    let data: Vec<u8> = (0..1000).flat_map(|i| format!("{i:04}{:05} 1abc\n", i * 37).into_bytes()).collect();
+    let mut e = GzEncoder::new(Vec::new(), Compression::default());
+    e.write_all(&data).unwrap();
+    let gz = e.finish().unwrap();
+    let f = write_tmp(&gz[..gz.len() / 2]);
+    for batching in [Batching::Rows, Batching::Hipread] {
+        let mut s = Stream::open(f.path(), rect(Shape::Long), opts(), batching).unwrap();
+        let err = loop {
+            match s.next_batch(7) {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("a truncated gzip read as a whole file"),
+                Err(e) => break e,
+            }
+        };
+        assert!(matches!(err, ReadError::Io(_)), "{err:?}");
+        for _ in 0..2 {
+            let again = s.next_batch(7).unwrap_err();
+            assert_eq!(again.to_string(), format!("stream failed earlier: {err}"));
+        }
+        assert!(!s.is_done());
+    }
+}
+
+#[test]
+fn hipread_unterminated_last_line_ends_stream() {
+    for f in files(b"00011234542 bc\n00021234542 bc") {
+        let mut s = Stream::open(f.path(), rect(Shape::Long), opts(), Batching::Hipread).unwrap();
+        let b = s.next_batch(2).unwrap().unwrap();
+        assert_eq!((b.lines, nrows(&b.output.tables[0])), (2, 2));
+        assert!(s.is_done());
+        assert!(s.next_batch(2).unwrap().is_none());
+    }
+}
+
+/// An empty file gives no batch at all, even for `n == 0`: hipread is done before its first line.
+#[test]
+fn empty_file_gives_no_batch() {
+    for f in files(b"") {
+        for batching in [Batching::Rows, Batching::Hipread] {
+            for n in [0, 2] {
+                let mut s = Stream::open(f.path(), rect(Shape::Long), opts(), batching).unwrap();
+                assert!(s.next_batch(n).unwrap().is_none());
+                assert!(s.is_done());
+            }
+        }
     }
 }
 

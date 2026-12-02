@@ -47,6 +47,9 @@ pub enum ReadError {
     BadValue { column: String, value: String, line: u64 },
     #[error("read cancelled")]
     Cancelled,
+    /// `Stream::next_batch` after an earlier error, with that error's message
+    #[error("stream failed earlier: {0}")]
+    Failed(String),
     #[error("invalid layout: {0}")]
     Layout(String),
 }

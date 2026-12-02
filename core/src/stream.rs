@@ -51,6 +51,11 @@ pub struct Stream {
     /// `Rows`: records still wanted under `max_rows`
     left: u64,
     done: bool,
+    /// a batch's pieces end after about this many bytes, so even a batch inside one raw chunk
+    /// parses in parallel
+    split: usize,
+    /// message of the error that failed the stream
+    failed: Option<String>,
 }
 
 /// Part of a batch, parsed on its own.
@@ -78,13 +83,35 @@ impl Stream {
             Batching::Rows => opts.max_rows.unwrap_or(u64::MAX),
             Batching::Hipread => u64::MAX,
         };
-        Ok(Stream { layout, opts, batching, rx, reader: Some(reader), stop, buf: Arc::default(), pos: 0, left, done: false })
+        let split = (opts.chunk_bytes / rayon::current_num_threads()).max(256 << 10);
+        let (buf, pos, done, failed) = (Arc::default(), 0, false, None);
+        Ok(Stream { layout, opts, batching, rx, reader: Some(reader), stop, buf, pos, left, done, split, failed })
     }
 
-    /// The next batch of `n` (see `Batching`), or `None` once the file is done.
+    /// The next batch of `n` (see `Batching`), or `None` once the file is done. An empty file gives
+    /// no batch at all (hipread is done before its first line). After an error every later call
+    /// fails too, rather than lose the lines that batch had taken.
     pub fn next_batch(&mut self, n: u64) -> Result<Option<Batch>, ReadError> {
+        if let Some(e) = &self.failed {
+            return Err(ReadError::Failed(e.clone()));
+        }
+        let r = self.batch(n);
+        if let Err(e) = &r {
+            self.failed = Some(e.to_string());
+        }
+        r
+    }
+
+    fn batch(&mut self, n: u64) -> Result<Option<Batch>, ReadError> {
         if cancelled(&self.opts) {
             return Err(ReadError::Cancelled);
+        }
+        if self.buf.is_empty() && !self.done {
+            // nothing read yet (chunks are never empty): find out now whether the file is empty
+            match self.recv()? {
+                Some(c) => self.buf = Arc::new(c),
+                None => self.done = true,
+            }
         }
         if self.done {
             return Ok(None);
@@ -94,7 +121,9 @@ impl Stream {
             self.left -= lines;
             self.done |= self.left == 0;
             if lines == 0 && n > 0 {
-                return Ok(None); // no records left
+                // shortcut: lines after the last record aren't parsed, so a hierarchical file loses their
+                // unknown-record-type warnings or ShortRectype error; Python streams only rectangular files
+                return Ok(None);
             }
         }
         let (layout, opts) = (&self.layout, &self.opts);
@@ -154,7 +183,11 @@ impl Stream {
         };
         let mut from = self.pos; // start of the current piece in `buf`
         let (mut taken, mut warning) = (0, None);
-        while taken < n {
+        while taken < n && !self.done {
+            if self.pos - from >= self.split {
+                bytes(&mut pieces, &self.buf, from..self.pos);
+                from = self.pos;
+            }
             if self.pos == self.buf.len() {
                 bytes(&mut pieces, &self.buf, from..self.pos);
                 from = self.pos;
@@ -166,6 +199,8 @@ impl Stream {
             }
             let start = self.pos;
             let end = memchr::memchr(b'\n', &self.buf[start..]).map_or(self.buf.len(), |i| start + i);
+            // only the file's last line can lack a '\n': the file ends with it, no empty batch after
+            self.done |= end == self.buf.len();
             self.pos = (end + 1).min(self.buf.len());
             let line = &self.buf[start..end];
             if line.is_empty() || line == b"\r" {
@@ -215,5 +250,97 @@ impl Drop for Stream {
         if let Some(r) = self.reader.take() {
             let _ = r.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+    use crate::{BadValue, ColumnSpec, Kind, RecordType};
+
+    /// RECTYPE (0,1) Str, SERIAL (1,4) Int64OrFloat, HHWT (4,8) Float64 d=1, AGE (4,6) Int32;
+    /// record types H = RECTYPE SERIAL HHWT and P = RECTYPE SERIAL AGE.
+    fn hier(shape: Shape) -> Layout {
+        let col = |name: &str, start, end, kind, decimals| ColumnSpec { name: name.into(), start, end, kind, decimals };
+        Layout {
+            columns: vec![
+                col("RECTYPE", 0, 1, Kind::Str, 0),
+                col("SERIAL", 1, 4, Kind::Int64OrFloat, 0),
+                col("HHWT", 4, 8, Kind::Float64, 1),
+                col("AGE", 4, 6, Kind::Int32, 0),
+            ],
+            rectype_field: Some((0, 1)),
+            record_types: vec![
+                RecordType { value: b"H".to_vec(), columns: vec![0, 1, 2] },
+                RecordType { value: b"P".to_vec(), columns: vec![0, 1, 3] },
+            ],
+            shape,
+        }
+    }
+
+    /// One raw chunk; missing Float64 is -1 rather than NaN so `Batch`'s `PartialEq` works.
+    fn open(path: &Path, shape: Shape, batching: Batching, bad_value: BadValue, split: usize) -> Stream {
+        let opts = ReadOptions {
+            chunk_bytes: 1 << 20,
+            bad_value,
+            warn_unknown_rectype: true,
+            missing_f64: -1.0,
+            ..ReadOptions::default()
+        };
+        let mut s = Stream::open(path, hier(shape), opts, batching).unwrap();
+        s.split = split;
+        s
+    }
+
+    /// Every batch, up to and including the first error.
+    fn batches(mut s: Stream, n: u64) -> Vec<Result<Batch, String>> {
+        let mut out = vec![];
+        loop {
+            match s.next_batch(n) {
+                Ok(Some(b)) => out.push(Ok(b)),
+                Ok(None) => return out,
+                Err(e) => {
+                    out.push(Err(e.to_string()));
+                    return out;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn split_pieces_give_the_same_batches() {
+        // blank and unknown-record-type lines, bad AGEs, and a float SERIAL at the end
+        let mut data = Vec::new();
+        for i in 0..200 {
+            let age = if i % 30 == 7 { "x1" } else { "42" };
+            data.extend(format!("H{:03}1234\nP{:03}{age}\n", i % 1000, i % 1000).bytes());
+            if i % 13 == 0 {
+                data.extend_from_slice(b"\nX99\n");
+            }
+        }
+        data.extend_from_slice(b"P1.542\n");
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(&data).unwrap();
+
+        let (bad, ok) = (BadValue::Error, BadValue::MissingWithWarning);
+        for batching in [Batching::Rows, Batching::Hipread] {
+            for shape in [Shape::Tables, Shape::Long] {
+                for bad_value in [ok, bad] {
+                    for n in [7, 1000] {
+                        let whole = batches(open(f.path(), shape, batching, bad_value, usize::MAX), n);
+                        let split = batches(open(f.path(), shape, batching, bad_value, 1), n);
+                        assert_eq!(split, whole, "{batching:?} {shape:?} {bad_value:?} n {n}");
+                    }
+                }
+            }
+        }
+
+        // the split does happen: two lines inside one raw chunk are two pieces
+        let mut s = open(f.path(), Shape::Tables, Batching::Hipread, ok, 1);
+        assert_eq!(s.cut(2).unwrap().0.len(), 2);
+        let mut s = open(f.path(), Shape::Tables, Batching::Hipread, ok, usize::MAX);
+        assert_eq!(s.cut(2).unwrap().0.len(), 1);
     }
 }
