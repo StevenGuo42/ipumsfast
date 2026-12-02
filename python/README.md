@@ -44,4 +44,9 @@ These inputs are passed unchanged to ipumspy's own reader, with a `FallbackWarni
 
 - String columns without a `dtype` you gave are Arrow-backed (`pd.StringDtype("pyarrow")`).
 - A blank field in a column with implied decimals is NaN, where ipumspy gives 0 or raises.
+- `read_microdata()` with a `subset` keeps a line whose selected fields are all blank, with those values
+  missing. ipumspy drops the line, because pandas' `read_fwf` treats it as blank. For example, with
+  `subset=["NAME"]` a line with a blank `NAME` is a row with `NAME` missing.
+- Running out of memory during a read aborts the Python process, as Rust does on a failed allocation.
+  ipumspy raises a `MemoryError`, which you can catch.
 - UTF-8 and other multi-byte encodings fall back instead of being read by ipumsfast.

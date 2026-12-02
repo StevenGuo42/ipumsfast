@@ -52,6 +52,21 @@ test_that("bad values and unknown record types warn like ipumsr", {
   }
 })
 
+test_that("n_max skips lines of an unknown record type, as hipread does", {
+  # Python's nrows counts such lines (ruling R16); R's n_max must not
+  hier <- readLines(gzfile(fx("cps_00159")$data), n = 6)
+  substr(hier[3], 1, 1) <- "Z"
+  f <- withr::local_tempfile(lines = hier, fileext = ".dat")
+  ddi <- ipumsr::read_ipums_ddi(fx("cps_00159")$xml)
+  for (reader in c("read_ipums_micro", "read_ipums_micro_list")) {
+    for (n in c(2, 3, 4)) {
+      expected <- official(ddi, data_file = f, n_max = n, verbose = FALSE, reader = getExportedValue("ipumsr", reader))
+      expect_identical(run(getExportedValue("ipumsfast", reader)(ddi, data_file = f, n_max = n, verbose = FALSE)),
+                       expected)
+    }
+  }
+})
+
 test_that("verbose prints the conditions message like ipumsr", {
   xml <- fx("cps_00157")$xml
   theirs <- capture_messages(ipumsr::read_ipums_micro(xml))
@@ -72,14 +87,20 @@ test_that("ddi checks and lower_vars match ipumsr", {
 
 test_that("csv and multi-byte encodings go to ipumsr", {
   xml <- fx("cps_00158")$xml   # its data is cps_00158.csv.gz
-  expect_identical(ipumsfast::read_ipums_micro(xml, vars = starts_with("AS"), verbose = FALSE),
-                   ipumsr::read_ipums_micro(xml, vars = starts_with("AS"), verbose = FALSE))
+  expect_no_warning(ours <- ipumsfast::read_ipums_micro(xml, vars = starts_with("AS"), verbose = FALSE))
+  expect_identical(ours, ipumsr::read_ipums_micro(xml, vars = starts_with("AS"), verbose = FALSE))
   ddi <- ipumsr::read_ipums_ddi(fx("cps_00157")$xml)
   ddi$file_encoding <- "UTF-8"
   local_mocked_bindings(read_ipums_micro = function(ddi, vars = NULL, ...) {
     list(vars = rlang::as_label(rlang::enquo(vars)), rest = list(...))
   }, .package = "ipumsr")
-  expect_identical(ipumsfast::read_ipums_micro(ddi, vars = starts_with("AS"), n_max = 3, verbose = FALSE),
+  expect_warning(
+    ours <- ipumsfast::read_ipums_micro(ddi, vars = starts_with("AS"), n_max = 3, verbose = FALSE),
+    paste("ipumsfast: encoding 'UTF-8' is not a supported single-byte encoding;",
+          "using ipumsr's reader instead (this can be slow for large files)"),
+    fixed = TRUE
+  )
+  expect_identical(ours,
                    list(vars = 'starts_with("AS")',
                         rest = list(n_max = 3, data_file = NULL, verbose = FALSE,
                                     var_attrs = c("val_labels", "var_label", "var_desc"), lower_vars = FALSE)))

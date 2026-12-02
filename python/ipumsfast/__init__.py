@@ -174,6 +174,6 @@ def _cast(s, t):
 
 def _blocks_in_order(rectype, rts):
     """Whether each record type's rows are one block, blocks in `rts` order (or single rows in reverse order)."""
-    codes, uniques = pd.factorize(rectype)
-    d = np.diff(np.array([rts.index(str(u)) for u in uniques], dtype=np.int64)[codes])
+    # the codes the core matched, cast like the column (a numeric RECTYPE's "01" is 1, which str() can't give back)
+    d = np.diff(pd.Index(pd.array(rts, dtype=pd.StringDtype()).astype(rectype.dtype)).get_indexer(rectype))
     return bool((d >= 0).all() or (d < 0).all())

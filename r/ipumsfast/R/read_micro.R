@@ -4,7 +4,7 @@
 #' data with a multi-threaded Rust reader. It takes the same arguments and returns
 #' the identical tibble: column types and order, value labels and other variable
 #' attributes, and `NA`s. CSV data, and DDIs whose file encoding isn't single-byte,
-#' are handed to `ipumsr::read_ipums_micro()` unchanged.
+#' are handed to `ipumsr::read_ipums_micro()` unchanged, the encoding case with a warning.
 #'
 #' @inheritParams ipumsr::read_ipums_micro
 #' @return A tibble, as from [ipumsr::read_ipums_micro()].
@@ -63,7 +63,7 @@ read_ipums_micro <- function(ddi,
 #' A drop-in replacement for [ipumsr::read_ipums_micro_list()], read by the same Rust reader as
 #' [read_ipums_micro()]. It takes the same arguments and returns the identical list of tibbles,
 #' one per record type. Rectangular data and `.csv` data files raise ipumsr's errors; DDIs whose
-#' file encoding isn't single-byte are handed to `ipumsr::read_ipums_micro_list()` unchanged.
+#' file encoding isn't single-byte are handed to `ipumsr::read_ipums_micro_list()` unchanged, with a warning.
 #'
 #' @inheritParams ipumsr::read_ipums_micro_list
 #' @return A named list of tibbles, as from [ipumsr::read_ipums_micro_list()].

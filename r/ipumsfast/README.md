@@ -48,11 +48,14 @@ These inputs are passed unchanged to ipumsr's own reader:
 
 - `.csv` and `.csv.gz` data files. Where ipumsr's `read_ipums_micro_list()` refuses one before reading
   (a hierarchical extract given a `.csv` `data_file`), ours stops with the same error.
-- DDIs whose file encoding is not single-byte (anything other than ISO-8859-1/latin1 or ASCII, for example UTF-8)
+- DDIs whose file encoding is not single-byte (anything other than ISO-8859-1/latin1 or ASCII, for example UTF-8),
+  with a warning
 
 ## Differences from ipumsr
 
 - A read can't be interrupted with Esc or Ctrl-C while the file is being read.
+- Running out of memory while the file is being read aborts the R session, as Rust does on a failed
+  allocation. ipumsr gives an R error, which you can catch.
 - A numeric field with junk after its digits (for example `1x62`) becomes `NA` with a warning. ipumsr
   silently keeps the leading digits (`1`). This only happens on corrupted data files.
 - A record type that isn't in the DDI gives one warning per distinct value. ipumsr warns once per line.

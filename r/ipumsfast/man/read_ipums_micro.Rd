@@ -62,5 +62,5 @@ A drop-in replacement for \code{\link[ipumsr:read_ipums_micro]{ipumsr::read_ipum
 data with a multi-threaded Rust reader. It takes the same arguments and returns
 the identical tibble: column types and order, value labels and other variable
 attributes, and \code{NA}s. CSV data, and DDIs whose file encoding isn't single-byte,
-are handed to \code{ipumsr::read_ipums_micro()} unchanged.
+are handed to \code{ipumsr::read_ipums_micro()} unchanged, the encoding case with a warning.
 }

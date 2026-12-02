@@ -65,6 +65,11 @@ pub struct ReadOptions {
     pub trim_rectype: bool,
     pub warn_unknown_rectype: bool,
     pub max_rows: Option<u64>,
+    /// `max_rows` counts every non-blank line, record types not read and unknown ones included (pandas'
+    /// `nrows`); otherwise only the records kept (hipread's `n_max`)
+    pub max_rows_all_lines: bool,
+    /// written for a missing `Kind::Float64` cell
+    pub missing_f64: f64,
     pub chunk_bytes: usize,
     pub cancel: Option<Arc<AtomicBool>>,
 }
@@ -78,6 +83,8 @@ impl Default for ReadOptions {
             trim_rectype: false,
             warn_unknown_rectype: false,
             max_rows: None,
+            max_rows_all_lines: false,
+            missing_f64: crate::R_NA_REAL,
             chunk_bytes: std::env::var("IPUMSFAST_CHUNK_BYTES")
                 .ok()
                 .and_then(|s| s.parse().ok())

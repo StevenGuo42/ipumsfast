@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use extendr_api::prelude::*;
-use ipumsfast_core::{BadValue, ColumnData, ColumnSpec, Kind, Layout, ReadOptions, RecordType, Shape, ShortLine};
+use ipumsfast_core::{BadValue, ColumnData, ColumnSpec, Kind, Layout, ReadOptions, RecordType, Shape, ShortLine, R_NA_REAL};
 
 type Res<T> = std::result::Result<T, String>;
 
@@ -34,6 +34,8 @@ fn fwf_read(
             trim_rectype: false,
             warn_unknown_rectype: true,
             max_rows: (max_rows >= 0.0).then_some(max_rows as u64),
+            max_rows_all_lines: false, // hipread's n_max: records of the record types read
+            missing_f64: R_NA_REAL,
             ..ReadOptions::default() // keeps IPUMSFAST_CHUNK_BYTES
         };
         // shortcut: R reads can't be interrupted (no R_CheckUserInterrupt while the core runs);

@@ -61,5 +61,5 @@ A named list of tibbles, as from \code{\link[ipumsr:read_ipums_micro_list]{ipums
 A drop-in replacement for \code{\link[ipumsr:read_ipums_micro_list]{ipumsr::read_ipums_micro_list()}}, read by the same Rust reader as
 \code{\link[=read_ipums_micro]{read_ipums_micro()}}. It takes the same arguments and returns the identical list of tibbles,
 one per record type. Rectangular data and \code{.csv} data files raise ipumsr's errors; DDIs whose
-file encoding isn't single-byte are handed to \code{ipumsr::read_ipums_micro_list()} unchanged.
+file encoding isn't single-byte are handed to \code{ipumsr::read_ipums_micro_list()} unchanged, with a warning.
 }

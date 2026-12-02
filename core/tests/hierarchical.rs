@@ -202,6 +202,23 @@ fn max_rows_counts_known_records_across_types() {
     }
 }
 
+#[test]
+fn max_rows_all_lines_counts_every_non_blank_line() {
+    // non-blank lines 0 H, 1 X, 2 P, 3 P, 4 H, 5 P; reading only P, H lines are of a record type not read
+    let data = b"H0011234\nX01\n\nP00142\nP00117\nH0029999\nP00265\n";
+    let mut p_only = hier(Shape::Tables);
+    p_only.record_types.remove(0);
+    // chunk 8: one line per chunk, so the reader thread's count decides where reading stops
+    for chunk_bytes in [8, 1 << 20] {
+        let o = |all| ReadOptions { max_rows: Some(3), max_rows_all_lines: all, chunk_bytes, ..ReadOptions::default() };
+        let rows = |layout: &Layout, all| read_bytes(data, layout, &o(all)).unwrap().tables[0].row_numbers.clone();
+        assert_eq!(rows(&p_only, true), [2]);
+        assert_eq!(rows(&p_only, false), [2, 3, 5]);
+        assert_eq!(rows(&hier(Shape::Long), true), [0, 2]);
+        assert_eq!(rows(&hier(Shape::Long), false), [0, 2, 3]);
+    }
+}
+
 /// `n` households: an H line then `i % 4` P lines. Every 400th P line has a bad AGE, every 50th
 /// household is followed by an unknown "X" line, every 37th by blank lines.
 fn gen_hier(n: usize) -> Vec<u8> {

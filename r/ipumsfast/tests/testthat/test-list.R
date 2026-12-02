@@ -85,9 +85,14 @@ test_that("csv delegates to ipumsr", {
   local_mocked_bindings(read_ipums_micro_list = function(ddi, vars = NULL, ...) {
     list(vars = rlang::as_label(rlang::enquo(vars)), rest = list(...))
   }, .package = "ipumsr")
-  for (case in list(list(hier, file.path(dir, "x.dat")), list(utf8, NULL))) {
+  # only the encoding warns (NA: no warning)
+  for (case in list(list(hier, file.path(dir, "x.dat"), NA), list(utf8, NULL, "encoding 'UTF-8' is not a supported"))) {
+    expect_warning(
+      ours <- ipumsfast::read_ipums_micro_list(case[[1]], vars = INCTOT, n_max = 3, data_file = case[[2]], verbose = FALSE),
+      case[[3]], fixed = TRUE
+    )
     expect_identical(
-      ipumsfast::read_ipums_micro_list(case[[1]], vars = INCTOT, n_max = 3, data_file = case[[2]], verbose = FALSE),
+      ours,
       list(vars = "INCTOT", rest = list(n_max = 3, data_file = case[[2]], verbose = FALSE,
                                         var_attrs = c("val_labels", "var_label", "var_desc"), lower_vars = FALSE))
     )

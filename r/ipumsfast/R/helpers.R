@@ -207,9 +207,13 @@ fostr_replace_all <- function(string, pattern, replacement) {
 }
 
 # Whether ipumsr reads this data rather than us: CSV data (`found` is the resolved data file, or
-# the error from resolving it), or a DDI encoding that isn't single-byte.
+# the error from resolving it), or a DDI encoding that isn't single-byte, which warns (as Python does).
 ipumsr_reads <- function(found, ddi) {
   single_byte <- c("iso-8859-1", "iso8859-1", "latin1", "latin-1", "us-ascii", "ascii")
-  !inherits(found, "error") &&
-    (ipums_file_ext(found) %in% c(".csv", ".csv.gz") || !isTRUE(tolower(ddi$file_encoding) %in% single_byte))
+  if (inherits(found, "error")) return(FALSE)
+  if (ipums_file_ext(found) %in% c(".csv", ".csv.gz")) return(TRUE)
+  if (isTRUE(tolower(ddi$file_encoding) %in% single_byte)) return(FALSE)
+  warning("ipumsfast: encoding '", ddi$file_encoding, "' is not a supported single-byte encoding; ",
+          "using ipumsr's reader instead (this can be slow for large files)", call. = FALSE)
+  TRUE
 }

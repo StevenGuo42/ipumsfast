@@ -68,7 +68,7 @@ to the official reader:
 - csv files (and in Python, parquet files)
 - a file encoding that isn't single-byte, for example UTF-8
 - Python only: an open file object instead of a path, and any keyword argument other than `nrows`
-  (Python warns with a `FallbackWarning` when it falls back)
+  (Python warns with a `FallbackWarning` when it falls back; R warns for the encoding only)
 
 The chunked and yield readers (`read_microdata_chunked`, `read_ipums_micro_chunked` and the like) are not
 replaced. They keep working through the official package.
@@ -78,11 +78,18 @@ replaced. They keep working through the official package.
 Values are the same. The test suites compare every result with the official reader's on IPUMS's own
 example extracts. The deliberate differences:
 
+Both:
+
+- Running out of memory during a read aborts the whole process, as Rust does on a failed allocation. ipumspy
+  raises a `MemoryError` and ipumsr an R error, which you can catch.
+
 Python (ipumspy):
 
 - String columns without a `dtype` you gave are Arrow-backed (`pd.StringDtype("pyarrow")`) instead of one
   Python object per cell, which is what makes ipumspy run out of memory on large files. The values are the same.
 - A blank field in a column with implied decimals is `NaN`, where ipumspy gives 0 or raises.
+- `read_microdata()` with a `subset` keeps a line whose selected fields are all blank, with those values
+  missing. ipumspy drops the line (pandas' `read_fwf` treats it as blank).
 
 R (ipumsr):
 

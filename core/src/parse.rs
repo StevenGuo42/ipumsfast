@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::field::{apply_decimals, decode_latin1, is_na, parse_f64, parse_i32, parse_i64, trim, R_NA_INTEGER, R_NA_REAL};
+use crate::field::{apply_decimals, decode_latin1, is_na, parse_f64, parse_i32, parse_i64, trim, R_NA_INTEGER};
 use crate::{BadValue, ColumnData, ColumnSpec, Kind, Layout, ReadError, ReadOptions, Shape, ShortLine, Table};
 
 /// Parse failures of one column under `BadValue::MissingWithWarning`.
@@ -60,10 +60,12 @@ fn record_type(line: &[u8], layout: &Layout, opts: &ReadOptions) -> Result<Optio
     Ok(layout.record_types.iter().position(|r| r.value == rt))
 }
 
-/// Records `parse_chunk` keeps from a chunk: non-blank lines of a known record type. A line that
-/// errors isn't counted; `parse_chunk` reports it if it comes before the limit.
+/// Lines of a chunk that count toward `max_rows`: every non-blank line if `opts.max_rows_all_lines`,
+/// else the records `parse_chunk` keeps (non-blank lines of a known record type). Under the latter a
+/// line that errors isn't counted; `parse_chunk` reports it if it comes before the limit.
 pub(crate) fn count_records(chunk: &[u8], layout: &Layout, opts: &ReadOptions) -> u64 {
-    lines(chunk).filter(|l| matches!(record_type(l, layout, opts), Ok(Some(_)))).count() as u64
+    let counts = |l: &&[u8]| opts.max_rows_all_lines || matches!(record_type(l, layout, opts), Ok(Some(_)));
+    lines(chunk).filter(counts).count() as u64
 }
 
 /// Indexes into `layout.columns` for each output table.
@@ -103,16 +105,22 @@ fn plans(layout: &Layout) -> Vec<Plan> {
     types.into_iter().enumerate().map(plan).collect()
 }
 
-/// Parse at most `limit` records of a chunk. A `BadValue` error's `line` is chunk-local here;
-/// the reader adds the earlier chunks' lines.
+/// Parse a chunk up to `limit` lines counted as `count_records` counts them. A `BadValue` error's
+/// `line` is chunk-local here; the reader adds the earlier chunks' lines.
 pub(crate) fn parse_chunk(chunk: &[u8], layout: &Layout, opts: &ReadOptions, limit: u64) -> Result<ChunkResult, ReadError> {
     let tabs = tables(layout);
     let plans = plans(layout);
     let hier = layout.rectype_field.is_some();
     // exact capacity: pieces live until assembly, so Vec growth slack would add to peak memory
     let mut rows = vec![0; tabs.len()];
-    let known = lines(chunk).filter_map(|l| record_type(l, layout, opts).ok().flatten());
-    known.take(limit.try_into().unwrap_or(usize::MAX)).for_each(|rt| rows[plans[rt].table] += 1);
+    let mut add = |rt: usize| rows[plans[rt].table] += 1;
+    let known = lines(chunk).map(|l| record_type(l, layout, opts).ok().flatten());
+    let n = limit.try_into().unwrap_or(usize::MAX);
+    if opts.max_rows_all_lines {
+        known.take(n).flatten().for_each(&mut add); // unknown lines count toward the limit too
+    } else {
+        known.flatten().take(n).for_each(&mut add);
+    }
     let mut out: Vec<Table> = tabs
         .iter()
         .zip(&rows)
@@ -126,7 +134,7 @@ pub(crate) fn parse_chunk(chunk: &[u8], layout: &Layout, opts: &ReadOptions, lim
     let (mut kept, mut line_no) = (0, 0);
     let (mut seen, mut unknown) = (HashSet::new(), Vec::new());
     for line in lines(chunk) {
-        if kept == limit {
+        if (if opts.max_rows_all_lines { line_no } else { kept }) == limit {
             break;
         }
         let i = line_no;
@@ -236,11 +244,11 @@ fn push(
             }
         }),
         ColumnData::Float64(v) => v.push(match num.map(|t| (t, parse_f64(t))) {
-            None => R_NA_REAL,
+            None => opts.missing_f64,
             Some((_, Some(x))) => apply_decimals(x, spec.decimals),
             Some((t, None)) => {
                 bad(t, fail)?;
-                R_NA_REAL
+                opts.missing_f64
             }
         }),
         ColumnData::Int64 { values, missing } => match num.map(parse_i64) {

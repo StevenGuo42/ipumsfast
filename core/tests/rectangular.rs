@@ -259,6 +259,15 @@ fn cancel_flag_stops_read() {
 }
 
 #[test]
+fn megabytes_without_a_newline_read_as_one_line() {
+    let mut data = b"0012".to_vec();
+    data.resize(4 << 20, b'x');
+    let o = ReadOptions { chunk_bytes: 4096, ..ReadOptions::default() };
+    let out = read(write_tmp(&data).path(), &rect(&[("ID", 0, 4, Kind::Int64OrFloat, 0)]), &o).unwrap();
+    assert_eq!(out.tables[0].columns, [ColumnData::Int64 { values: vec![12], missing: vec![false] }]);
+}
+
+#[test]
 fn latin1_strings_decode_to_utf8() {
     let out = read_base(b"00121234542\xe9t\xe9\n", &opts()).unwrap();
     assert_eq!(strs(&out.tables[0].columns[3]), (vec!["été".into()], vec![false]));

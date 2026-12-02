@@ -1,3 +1,4 @@
+import dataclasses
 import functools
 
 import numpy as np
@@ -78,6 +79,58 @@ def test_nrows(name, nrows, as_dict):
     ddi, data = ddi_and_data(name)
     expected = official(readers.read_hierarchical_microdata, ddi, data, as_dict=as_dict, nrows=nrows)
     assert_same_frame(ipumsfast.read_hierarchical_microdata(ddi, data, as_dict=as_dict, nrows=nrows), expected)
+
+
+# nrows 1 reads one H line, so P is empty: the shortcut noted in row_index (no line count from the core)
+NO_P_ROWS = pytest.mark.xfail(
+    int(pd.__version__.split(".")[0]) < 3, strict=True,
+    reason="shortcut: on pandas < 3 an empty P frame from lines read gets RangeIndex(0), ipumspy Index([])",
+)
+
+
+@pytest.mark.filterwarnings("ignore:.*is required to read hierarchical")
+@pytest.mark.parametrize("form", ["gz", "dat"])
+@pytest.mark.parametrize("nrows", [pytest.param(1, marks=NO_P_ROWS), 7, 10])
+@pytest.mark.parametrize("as_dict", [True, False])
+def test_nrows_counts_lines_of_record_types_not_read(form, nrows, as_dict):
+    # nrows is pandas' first n non-blank lines: H lines count though only P is read (ruling R16)
+    ddi, data = ddi_and_data("cps_00421", form)
+    expected = official(readers.read_hierarchical_microdata, ddi, data, subset=["AGE"], as_dict=as_dict, nrows=nrows)
+    actual = ipumsfast.read_hierarchical_microdata(ddi, data, subset=["AGE"], as_dict=as_dict, nrows=nrows)
+    assert_same_frame(actual, expected)
+
+
+def test_missing_float64_is_a_quiet_nan():
+    # R's NA bit pattern is a signalling NaN, which numpy warns or raises on (ruling R17)
+    ddi, data = ddi_and_data("cps_00421")
+    col = ipumsfast.read_hierarchical_microdata(ddi, data, as_dict=False)["WTFINL"].to_numpy()
+    assert col.dtype == np.float64
+    missing = col[np.isnan(col)]
+    assert len(missing) and (missing.view(np.uint64) == np.array([np.nan]).view(np.uint64)).all()
+    with np.errstate(invalid="raise"):
+        col * 2
+
+
+@pytest.mark.parametrize("rectypes", [["01", "02", "01", "02"], ["01", "01", "02", "02"]], ids=["interleaved", "blocks"])
+def test_zero_padded_numeric_record_types_match_ipumspy(tmp_path, rectypes):
+    # no fixture has these: atus_00035's numeric RECTYPE made two digits, record types "01" and "02"
+    ddi, _ = ddi_and_data("atus_00035")
+    rt = next(d for d in ddi.data_description if d.name == "RECTYPE")
+    var = functools.partial(dataclasses.replace, rt)
+    ddi = dataclasses.replace(
+        ddi,
+        file_description=dataclasses.replace(ddi.file_description, rectypes=["01", "02"], rectype_keyvar="SERIAL"),
+        data_description=[
+            var(name="RECTYPE", rectype="01 02", start=0, end=2),
+            var(name="SERIAL", rectype="01 02", start=2, end=4),
+            var(name="A", rectype="01", start=4, end=5),
+            var(name="B", rectype="02", start=4, end=6),
+        ],
+    )
+    data = tmp_path / "zero_padded.dat"
+    data.write_text("".join(f"{t}{i:02}{i}{i}\n" for i, t in enumerate(rectypes)))
+    expected = readers.read_hierarchical_microdata(ddi, data, as_dict=False)
+    assert_same_frame(ipumsfast.read_hierarchical_microdata(ddi, data, as_dict=False), expected)
 
 
 @pytest.mark.parametrize("name, make_dtype", DTYPE_CASES)

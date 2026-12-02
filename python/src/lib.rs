@@ -68,6 +68,8 @@ fn read<'py>(
         },
         trim_rectype,
         max_rows,
+        max_rows_all_lines: true, // pandas' nrows: the first n non-blank lines, whatever their record type (ruling R16)
+        missing_f64: f64::NAN,    // a quiet NaN; R's NA is a signalling one that numpy warns on (ruling R17)
         cancel: Some(cancel.clone()),
         ..ReadOptions::default() // keeps IPUMSFAST_CHUNK_BYTES
     };

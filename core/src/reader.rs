@@ -28,7 +28,7 @@ pub enum ColumnData {
     Int32(Vec<i32>),
     Int64 { values: Vec<i64>, missing: Vec<bool> },
     NullableFloat64 { values: Vec<f64>, missing: Vec<bool> },
-    /// missing = R_NA_REAL
+    /// missing = `ReadOptions::missing_f64`
     Float64(Vec<f64>),
     /// `offsets` has n+1 entries; `data` is UTF-8
     Str { offsets: Vec<i64>, data: Vec<u8>, missing: Vec<bool> },
@@ -56,7 +56,7 @@ pub enum ReadError {
 pub fn read(path: &Path, layout: &Layout, opts: &ReadOptions) -> Result<ReadOutput, ReadError> {
     check(layout)?;
     let cancelled = || opts.cancel.as_ref().is_some_and(|c| c.load(Relaxed));
-    let mut chunks = open_chunks(path, opts.chunk_bytes)?.enumerate();
+    let mut chunks = open_chunks(path, opts.chunk_bytes, opts.cancel.clone())?.enumerate();
     // lowest chunk index that failed; chunks after it need not be parsed
     let first_err = AtomicUsize::new(usize::MAX);
     let (tx, rx) = sync_channel(2 * rayon::current_num_threads());

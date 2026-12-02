@@ -1,6 +1,8 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
 
 use flate2::read::MultiGzDecoder;
 
@@ -12,14 +14,16 @@ pub(crate) struct ChunkReader {
     chunk: usize,
     first: bool,
     done: bool,
+    cancel: Option<Arc<AtomicBool>>,
 }
 
-/// Open a `.dat` or gzip file (detected by magic bytes) as line-aligned chunks.
-pub(crate) fn open_chunks(path: &Path, chunk_bytes: usize) -> io::Result<ChunkReader> {
+/// Open a `.dat` or gzip file (detected by magic bytes) as line-aligned chunks. Setting `cancel`
+/// stops the read of a line longer than a chunk with an `Interrupted` error.
+pub(crate) fn open_chunks(path: &Path, chunk_bytes: usize, cancel: Option<Arc<AtomicBool>>) -> io::Result<ChunkReader> {
     let mut br = BufReader::new(File::open(path)?);
     let gz = br.fill_buf()?.starts_with(&[0x1f, 0x8b]);
     let r: Box<dyn Read + Send> = if gz { Box::new(MultiGzDecoder::new(br)) } else { Box::new(br) };
-    Ok(ChunkReader { r, carry: Vec::new(), chunk: chunk_bytes.max(1), first: true, done: false })
+    Ok(ChunkReader { r, carry: Vec::new(), chunk: chunk_bytes.max(1), first: true, done: false, cancel })
 }
 
 impl ChunkReader {
@@ -31,6 +35,8 @@ impl ChunkReader {
     fn next_chunk(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut buf = std::mem::take(&mut self.carry);
         loop {
+            // the carry has no newline, so only the bytes read below are searched
+            let old = buf.len();
             let want = if self.first { self.chunk.max(BOM.len()) } else { self.chunk };
             let eof = self.fill(&mut buf, want)?;
             if self.first {
@@ -43,9 +49,12 @@ impl ChunkReader {
                 self.done = true;
                 return Ok((!buf.is_empty()).then_some(buf));
             }
-            if let Some(i) = memchr::memrchr(b'\n', &buf) {
-                self.carry = buf.split_off(i + 1);
+            if let Some(i) = memchr::memrchr(b'\n', &buf[old..]) {
+                self.carry = buf.split_off(old + i + 1);
                 return Ok(Some(buf));
+            }
+            if self.cancel.as_ref().is_some_and(|c| c.load(Relaxed)) {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "read cancelled"));
             }
         }
     }
@@ -84,7 +93,7 @@ mod tests {
         e.finish().unwrap()
     }
     fn collect(path: &Path, n: usize) -> Vec<Vec<u8>> {
-        open_chunks(path, n).unwrap().map(|c| c.unwrap()).collect()
+        open_chunks(path, n, None).unwrap().map(|c| c.unwrap()).collect()
     }
     fn lines() -> Vec<u8> {
         (0..1000).flat_map(|i| format!("line{i:04}\n").into_bytes()).collect()
@@ -123,7 +132,7 @@ mod tests {
     fn truncated_gz_is_an_error() {
         let g = gz(&lines());
         let f = tmp(&g[..g.len() / 2]);
-        assert!(open_chunks(f.path(), 100).unwrap().any(|c| c.is_err()));
+        assert!(open_chunks(f.path(), 100, None).unwrap().any(|c| c.is_err()));
     }
 
     #[test]
@@ -146,5 +155,13 @@ mod tests {
     fn zero_chunk_bytes_still_progresses() {
         let f = tmp(b"a\nbb\nc");
         assert_eq!(collect(f.path(), 0).concat(), b"a\nbb\nc");
+    }
+
+    #[test]
+    fn cancel_stops_a_line_longer_than_a_chunk() {
+        let f = tmp(&[b'x'; 1000]);
+        let mut r = open_chunks(f.path(), 64, Some(Arc::new(AtomicBool::new(true)))).unwrap();
+        assert_eq!(r.next().unwrap().unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(r.next().is_none());
     }
 }
