@@ -159,7 +159,15 @@ read_core <- function(path, ddi, rt_info, n_max, shape) {
     stop("n_max must be a positive integer")
   }
   max_rows <- if (n_max < 0 || is.infinite(n_max)) -1 else as.double(n_max)
+  a <- core_args(path, ddi, rt_info)
+  res <- fwf_read(a$path, a$names, a$starts, a$ends, a$kinds, a$decimals, a$rt_start, a$rt_end, a$rt_values,
+                  a$rt_columns, shape, max_rows)
+  core_tibbles(res, a, shape)
+}
 
+# fwf_read()'s and fwf_stream_open()'s arguments, bar shape and max_rows, to read `path` with
+# `ddi`'s columns and the record-type field `rt_info`
+core_args <- function(path, ddi, rt_info) {
   vi <- ddi$var_info
   kinds <- unname(c(integer = "int32", numeric = "float64", character = "str")[vi$var_type])
   decimals <- ifelse(kinds == "float64", vi$imp_decim, 0)
@@ -176,21 +184,29 @@ read_core <- function(path, ddi, rt_info, n_max, shape) {
     rt_columns <- lapply(rt_columns, match, cols)
   }
 
-  names <- vi$var_name[cols]
-  res <- fwf_read(
-    enc2utf8(path.expand(path)), enc2utf8(names), as.integer(vi$start[cols] - 1L), as.integer(vi$end[cols]),
-    kinds[cols], as.integer(decimals[cols]), as.integer(rt_info[1]), as.integer(rt_info[2]),
-    enc2utf8(rt_values), rt_columns, shape, max_rows
+  list(
+    path = enc2utf8(path.expand(path)), names = enc2utf8(vi$var_name[cols]),
+    starts = as.integer(vi$start[cols] - 1L), ends = as.integer(vi$end[cols]), kinds = kinds[cols],
+    decimals = as.integer(decimals[cols]), rt_start = as.integer(rt_info[1]), rt_end = as.integer(rt_info[2]),
+    rt_values = enc2utf8(rt_values), rt_columns = rt_columns
   )
+}
+
+# The core's `res` (from fwf_read() or fwf_stream_next()) for the arguments `a` (from core_args())
+# as read_core() returns it; raises res's warnings first
+core_tibbles <- function(res, a, shape) {
   for (w in res$warnings) warning(w, call. = FALSE)
   tbl <- function(i, names) {
     structure(res$tables[[i]], names = names, class = c("tbl_df", "tbl", "data.frame"),
               row.names = c(NA_integer_, -res$n[[i]]))
   }
   if (shape == "long") {
-    return(tbl(1, names))
+    return(tbl(1, a$names))
   }
-  out <- lapply(seq_along(rt_values), function(i) tbl(i, names[rt_columns[[i]]]))
-  names(out) <- rt_values
+  if (a$rt_start < 0) {
+    return(list(P = tbl(1, a$names))) # rectangular: one record type P, as ipumsr's ddi_to_colspec(ddi, "list")
+  }
+  out <- lapply(seq_along(a$rt_values), function(i) tbl(i, a$names[a$rt_columns[[i]]]))
+  names(out) <- a$rt_values
   out
 }

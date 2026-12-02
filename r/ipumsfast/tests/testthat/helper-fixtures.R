@@ -38,3 +38,12 @@ official <- function(..., reader = ipumsr::read_ipums_micro) {
 
 # the error message of expr, to compare with ipumsr's
 err <- function(expr) tryCatch({ expr; NA_character_ }, error = conditionMessage)
+
+# path to a temp .dat holding edit(lines of fixture `name`'s data), e.g. function(l) l[1:4]
+synthetic_dat <- function(name, edit) {
+  path <- tempfile(fileext = ".dat")
+  con <- file(path, "wb") # "\n" line ends, as the fixtures have, on Windows too
+  on.exit(close(con))
+  writeLines(edit(readLines(fx(name)$data)), con, useBytes = TRUE)
+  path
+}

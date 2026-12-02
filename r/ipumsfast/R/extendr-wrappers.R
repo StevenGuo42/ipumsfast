@@ -11,4 +11,22 @@ NULL
 #' @noRd
 fwf_read <- function(path, names, starts, ends, kinds, decimals, rt_start, rt_end, rt_values, rt_columns, shape, max_rows) .Call(wrap__fwf_read, path, names, starts, ends, kinds, decimals, rt_start, rt_end, rt_values, rt_columns, shape, max_rows)
 
+#' Open a hipread-style stream (`Batching::Hipread`) of the file; arguments as `fwf_read`'s but `max_rows`.
+#' Returns an external pointer whose finalizer drops the stream.
+#' @noRd
+fwf_stream_open <- function(path, names, starts, ends, kinds, decimals, rt_start, rt_end, rt_values, rt_columns, shape) .Call(wrap__fwf_stream_open, path, names, starts, ends, kinds, decimals, rt_start, rt_end, rt_values, rt_columns, shape)
+
+#' The stream's next `n` lines as `list(tables, n, warnings, lines)`: `fwf_read`'s value plus the
+#' lines taken. `NULL` once the file is done. `n` is a double so it can exceed R's integers.
+#' @noRd
+fwf_stream_next <- function(stream, n) .Call(wrap__fwf_stream_next, stream, n)
+
+#' True once a batch has reached the end of the file.
+#' @noRd
+fwf_stream_is_done <- function(stream) .Call(wrap__fwf_stream_is_done, stream)
+
+#' Drop the stream now, closing its file, rather than when the pointer is garbage collected. Idempotent.
+#' @noRd
+fwf_stream_close <- function(stream) .Call(wrap__fwf_stream_close, stream)
+
 # nolint end

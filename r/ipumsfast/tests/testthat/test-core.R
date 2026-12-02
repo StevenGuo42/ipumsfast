@@ -65,3 +65,63 @@ test_that("bad arguments are R errors, not crashes", {
   expect_error(fwf_read(file.path(tempdir(), "nope.dat"), "A", 0L, 1L, "int32", 0L, -1L, -1L, character(),
                         list(), "tables", -1))
 })
+
+# every batch of n lines from a stream of fixture f's data
+stream_all <- function(f, ddi, shape, n) {
+  s <- stream_open(f$data, ddi, ddi_to_rtinfo(ddi), shape)
+  on.exit(stream_close(s))
+  out <- list()
+  while (!is.null(b <- stream_next(s, n))) out[[length(out) + 1]] <- b
+  out
+}
+
+test_that("stream batches concatenate to read_core", {
+  f <- fx("cps_00159")
+  ddi <- ipumsr::read_ipums_ddi(f$xml)
+  rt_info <- ddi_to_rtinfo(ddi)
+  data <- function(batches) lapply(Filter(function(b) b$lines > 0, batches), `[[`, "data") # no final empty batch
+  long <- data(stream_all(f, ddi, "long", 7))
+  expect_identical(dplyr::bind_rows(long), read_core(f$data, ddi, rt_info, Inf, "long"))
+  tables <- data(stream_all(f, ddi, "tables", 7))
+  full <- read_core(f$data, ddi, rt_info, Inf, "tables")
+  expect_identical(names(tables[[1]]), names(full))
+  expect_identical(lapply(setNames(nm = names(full)), function(rt) dplyr::bind_rows(lapply(tables, `[[`, rt))),
+                   full)
+})
+
+test_that("stream is_done and the extra empty batch", {
+  f <- fx("cps_00157")
+  ddi <- ipumsr::read_ipums_ddi(f$xml)
+  s <- stream_open(synthetic_dat("cps_00157", function(l) l[1:4]), ddi, ddi_to_rtinfo(ddi), "long")
+  on.exit(stream_close(s))
+  lines <- done <- rows <- c()
+  while (!is.null(b <- stream_next(s, 2))) {
+    lines <- c(lines, b$lines); done <- c(done, stream_is_done(s)); rows <- c(rows, nrow(b$data))
+  }
+  expect_identical(lines, c(2, 2, 0))
+  expect_identical(done, c(FALSE, FALSE, TRUE))
+  expect_identical(rows, c(2L, 2L, 0L))
+  expect_null(stream_next(s, 2))
+})
+
+test_that("rectangular data streams in tables shape as one table P", {
+  f <- fx("cps_00157")
+  ddi <- ipumsr::read_ipums_ddi(f$xml)
+  b <- stream_all(f, ddi, "tables", 2^70) # above u64: one batch reaches the end of the file
+  expect_identical(b[[1]]$data, list(P = read_core(f$data, ddi, ddi_to_rtinfo(ddi), Inf, "long")))
+  expect_identical(vapply(b, `[[`, 0, "lines"), 7668)
+})
+
+test_that("closed stream errors", {
+  f <- fx("cps_00157")
+  ddi <- ipumsr::read_ipums_ddi(f$xml)
+  s <- stream_open(f$data, ddi, ddi_to_rtinfo(ddi), "long")
+  for (n in c(-1, NaN, Inf, NA)) expect_error(fwf_stream_next(s$ptr, n))
+  stream_close(s)
+  expect_null(stream_close(s))
+  expect_identical(err(stream_next(s, 1)), "stream is closed")
+  expect_identical(err(stream_is_done(s)), "stream is closed")
+  restored <- unserialize(serialize(s$ptr, NULL)) # NULL address: never opened in this session
+  expect_identical(err(fwf_stream_next(restored, 1)), "stream is closed")
+  expect_null(fwf_stream_close(restored))
+})
