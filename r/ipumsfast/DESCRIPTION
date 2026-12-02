@@ -18,13 +18,14 @@ Depends:
     R (>= 4.2),
     ipumsr (>= 0.10.0)
 Imports:
+    R6,
     rlang,
     tidyselect,
     tools
 Suggests:
     callr,
     dplyr,
-    R6,
+    pkgload,
     testthat (>= 3.0.0),
     withr
 Config/testthat/edition: 3

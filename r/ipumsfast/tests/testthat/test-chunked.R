@@ -9,20 +9,6 @@ stopper <- function(env) function(x, pos) {
   pos <= 50
 }
 
-# expr's value and stdout, and every warning and message in order, muffled
-record <- function(expr) {
-  conds <- list()
-  log <- function(type, restart) function(c) {
-    conds[[length(conds) + 1]] <<- c(type, conditionMessage(c))
-    invokeRestart(restart)
-  }
-  out <- capture.output(
-    value <- withCallingHandlers(expr, warning = log("warning", "muffleWarning"),
-                                 message = log("message", "muffleMessage"))
-  )
-  list(value = value, output = out, conditions = conds)
-}
-
 # expects ipumsfast's `reader` to give ipumsr's record() on the same arguments, each run with the
 # callback make_cb(env) for a fresh env, whose records are compared too; returns ipumsr's
 same <- function(reader, ..., make_cb = rec_cb) {
@@ -75,18 +61,9 @@ test_that("vars equal ipumsr", {
 })
 
 test_that("hipread edge cases equal ipumsr", {
-  edits <- list(
-    blank = function(l) append(l, "", after = 5),
-    blank_before_bad = function(l) {
-      substr(l[7], 11, 12) <- "ab" # PERNUM, numeric
-      append(l, "", after = 6)
-    },
-    unknown_record_type = function(l) append(l, paste0("X", substring(l[2], 2)), after = 8),
-    extra_empty_chunk = function(l) l[1:6]
-  )
   ddi <- ipumsr::read_ipums_ddi(fx("cps_00159")$xml)
-  for (e in names(edits)) {
-    f <- synthetic_dat("cps_00159", edits[[e]])
+  for (e in names(EDITS)) {
+    f <- synthetic_dat("cps_00159", EDITS[[e]])
     for (reader in READERS) for (n in if (e == "extra_empty_chunk") 3 else c(3, 1000)) {
       r <- same(reader, ddi, chunk_size = n, data_file = f, verbose = FALSE)
       if (e %in% c("blank_before_bad", "unknown_record_type")) expect_gt(length(r$conditions), 0)

@@ -171,6 +171,8 @@ ddi_to_rtinfo <- function(ddi) {
     if (nrow(rec_vinfo) > 1) {
       rlang::abort("Cannot support multiple rectype id variables.")
     }
+    # hipread::hip_rt()'s error when `vars` left the record type out of a list yield's ddi
+    if (nrow(rec_vinfo) == 0) stop("argument is of length zero", call. = FALSE)
 
     out <- c(rec_vinfo$start - 1L, rec_vinfo$end)
   } else {

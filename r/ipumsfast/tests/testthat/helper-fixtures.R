@@ -47,3 +47,28 @@ synthetic_dat <- function(name, edit) {
   writeLines(edit(readLines(fx(name)$data)), con, useBytes = TRUE)
   path
 }
+
+# expr's value and stdout, and every warning and message in order, muffled
+record <- function(expr) {
+  conds <- list()
+  log <- function(type, restart) function(c) {
+    conds[[length(conds) + 1]] <<- c(type, conditionMessage(c))
+    invokeRestart(restart)
+  }
+  out <- capture.output(
+    value <- withCallingHandlers(expr, warning = log("warning", "muffleWarning"),
+                                 message = log("message", "muffleMessage"))
+  )
+  list(value = value, output = out, conditions = conds)
+}
+
+# edits of cps_00159's lines for synthetic_dat(): hipread's streaming edge cases
+EDITS <- list(
+  blank = function(l) append(l, "", after = 5),
+  blank_before_bad = function(l) {
+    substr(l[7], 11, 12) <- "ab" # PERNUM, numeric
+    append(l, "", after = 6)
+  },
+  unknown_record_type = function(l) append(l, paste0("X", substring(l[2], 2)), after = 8),
+  extra_empty_chunk = function(l) l[1:6]
+)
