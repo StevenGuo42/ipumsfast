@@ -18,6 +18,10 @@ DTYPE_CASES = [
         lambda ddi: {**ddi.get_all_types(type_format="pandas_type"), "HWTFINL": object},
         id="object-on-shift-column",
     ),
+    # categories keep the string storage of the text ipumspy casts from (python before pandas 3)
+    pytest.param(
+        "cps_00421", lambda ddi: {**ddi.get_all_types(type_format="pandas_type"), "SEX": "category"}, id="category"
+    ),
     # WT06 has non-integer data: the hierarchical path has no Float64 fallback, so Int64 raises
     pytest.param("atus_00035", lambda ddi: ddi.get_all_types(type_format="pandas_type"), id="int64-on-floats-raises"),
 ]

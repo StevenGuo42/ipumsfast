@@ -10,12 +10,23 @@ This is a community package, not an official IPUMS one. See the
 
 ## Install
 
+From r-universe, which has prebuilt binaries:
+
+```r
+install.packages("ipumsfast", repos = c("https://stevenguo42.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+From CRAN (after release):
+
 ```r
 install.packages("ipumsfast")
 ```
 
+ipumsfast needs R 4.2 or later. That is the oldest R its Rust bindings ([extendr](https://extendr.rs/))
+support; ipumsr itself still runs on R 4.1.
+
 Building from source (for example `install.packages("r/ipumsfast", repos = NULL, type = "source")` in a
-checkout of this repository) needs Rust: `cargo` and `rustc`.
+checkout of this repository) needs Rust 1.83 or later: `cargo` and `rustc`.
 
 ## Use
 
@@ -35,7 +46,8 @@ calls from inside other packages, still go to ipumsr's slower reader.
 
 These inputs are passed unchanged to ipumsr's own reader:
 
-- `.csv` and `.csv.gz` data files (ipumsr's `read_ipums_micro_list()` can't read these and errors; so does ours)
+- `.csv` and `.csv.gz` data files. Where ipumsr's `read_ipums_micro_list()` refuses one before reading
+  (a hierarchical extract given a `.csv` `data_file`), ours stops with the same error.
 - DDIs whose file encoding is not single-byte (anything other than ISO-8859-1/latin1 or ASCII, for example UTF-8)
 
 ## Differences from ipumsr
@@ -46,5 +58,8 @@ These inputs are passed unchanged to ipumsr's own reader:
 - A record type that isn't in the DDI gives one warning per distinct value. ipumsr warns once per line.
 - An invalid `n_max` (not a whole number, `NA`, not numeric) gives the error "n_max must be a positive
   integer". ipumsr's errors for these say something else, for example "invalid argument type".
+- `n_max` must be an exact whole number. ipumsr also accepts numbers within rounding fuzz of one (for
+  example `2.0000000001` reads 2 rows), where ipumsfast gives the error above. ipumsr errors for `n_max`
+  above `.Machine$integer.max` (about 2.1 billion); ipumsfast reads up to that many lines.
 - With `verbose = TRUE`, the message points to `ipums_conditions()`, but a bare `ipums_conditions()` call
   doesn't know about reads made by ipumsfast. Use `ipums_conditions(ddi)` instead.

@@ -1,8 +1,9 @@
 # Benchmark results
 
 Machine: Intel Core Ultra 9 275HX, 24 cores / 24 threads, 102.5 GB RAM (96 GiB class), Windows 11, F: drive. Release builds.
-Each 10 GB run is a fresh process; peak = `psutil peak_wset`. R peak memory was not measured (frame size only, `object.size`).
+Each run is a fresh process; peak = peak working set (`psutil` in Python, `ps::ps_memory_info()` in R). R peak memory was measured on the 1 GB file only; the 10 GB R rows give the frame size (`object.size`).
 Data: `bench/make_big.py` repeats the fixture (usa_00172 rectangular, 10 vars; cps_00421 hierarchical, 14 vars incl. 3 record types). `.dat.gz` written with gzip level 1 (2.66 GB).
+The synthetic file is one fixture repeated, and the runs were probably on a warm page cache (the file had just been written or read), so times for a cold read from disk may be longer.
 
 ## ipumsfast, ~10 GB
 
@@ -15,17 +16,51 @@ Data: `bench/make_big.py` repeats the fixture (usa_00172 rectangular, 10 vars; c
 | cps hier .dat | 10.0 GB | 226,298,426 | R `read_ipums_micro` | 21.4 s | 20.5 s | frame 19.91 GB |
 | cps hier .dat.gz | 2.66 GB | 226,298,426 | R `read_ipums_micro` | 30.7 s | 30.5 s | frame 19.91 GB |
 
-Target (about 60 s, peak/frame <= 1.5): met on every case (10-30 s, ratio 1.02-1.10). gz costs roughly +11 s (single-threaded inflate).
+Target (about 60 s, peak/frame <= 1.5): time met on every case (10-30 s); memory met where measured (Python ratio 1.02-1.10 here, R 1.40 on the 1 GB file below). gz costs roughly +11 s (single-threaded inflate).
 Python frames are larger than R's (pandas int64/float64 vs. R int32/double).
 
 ## Official readers vs ipumsfast, ~1 GB (usa_00172 x 496, 1.00 GB, 16,396,272 rows)
 
-| Reader | Time | Peak RSS (Python) |
+| Reader | Time | Peak (peak working set) |
 |---|---|---|
 | ipumspy `read_microdata` | 61.6 s | 14.47 GB (ratio 10.0 to the 1.44 GB frame) |
 | ipumsfast Python | 1.0 s | 1.59 GB (ratio 1.10) |
-| ipumsr `read_ipums_micro` | 4.2 s | not measured |
-| ipumsfast R | 1.2 s | not measured |
+| ipumsr `read_ipums_micro` | 4.2 s; 3.4 s, 3.4 s in the memory runs | 2.60 GB (ratio 2.64 to the 0.98 GB frame) |
+| ipumsfast R | 1.2 s; 1.5 s, 1.5 s in the memory runs | 1.38 GB (ratio 1.40 to the 0.98 GB frame) |
+
+R peaks come from two fresh `Rscript bench/bench.R` runs per reader on a regenerated file (`make_big.py --gb 1`); both runs gave the same peak. They include the R process itself with ipumsr loaded.
 
 Official readers were deliberately not run at 10 GB (ipumspy peaks at ~10x the frame and froze this machine; extrapolated ~10 min and ~145 GB).
-Reproduce: `python bench/make_big.py --source usa_00172 --gb 10 --out bench/data/usa_big`, then `python bench/bench.py bench/data/usa_big.xml bench/data/usa_big.dat [--official]` and `Rscript bench/bench.R <xml> <dat> [--official]`.
+
+## Reproduce
+
+Run each read in a fresh process, from the repository root, with `ipumsfast` installed in both languages
+(`bench.R` also needs the `ps` package). `--official` times ipumspy / ipumsr instead.
+
+usa rectangular, 10 GB `.dat`:
+
+```
+python bench/make_big.py --source usa_00172 --gb 10 --out bench/data/usa_big
+python bench/bench.py bench/data/usa_big.xml bench/data/usa_big.dat
+Rscript bench/bench.R bench/data/usa_big.xml bench/data/usa_big.dat
+```
+
+cps hierarchical, 10 GB `.dat` and `.dat.gz`:
+
+```
+python bench/make_big.py --source cps_00421 --gb 10 --out bench/data/cps_big --gz
+python bench/bench.py bench/data/cps_big.xml bench/data/cps_big.dat
+python bench/bench.py bench/data/cps_big.xml bench/data/cps_big.dat.gz
+Rscript bench/bench.R bench/data/cps_big.xml bench/data/cps_big.dat
+Rscript bench/bench.R bench/data/cps_big.xml bench/data/cps_big.dat.gz
+```
+
+The 1 GB comparison with the official readers:
+
+```
+python bench/make_big.py --source usa_00172 --gb 1 --out bench/data/usa_1gb
+python bench/bench.py bench/data/usa_1gb.xml bench/data/usa_1gb.dat --official
+python bench/bench.py bench/data/usa_1gb.xml bench/data/usa_1gb.dat
+Rscript bench/bench.R bench/data/usa_1gb.xml bench/data/usa_1gb.dat --official
+Rscript bench/bench.R bench/data/usa_1gb.xml bench/data/usa_1gb.dat
+```

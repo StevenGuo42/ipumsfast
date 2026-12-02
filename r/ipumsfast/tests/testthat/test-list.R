@@ -68,7 +68,7 @@ test_that("multiple rectype id variables abort like ipumsr", {
 })
 
 test_that("csv delegates to ipumsr", {
-  csv_xml <- file.path(td, "cps_00158.xml")   # its data is cps_00158.csv.gz
+  csv_xml <- fx("cps_00158")$xml   # its data is cps_00158.csv.gz
   expect_identical(ipumsfast::read_ipums_micro(csv_xml, verbose = FALSE),
                    ipumsr::read_ipums_micro(csv_xml, verbose = FALSE))
   # ipumsr's list reader aborts on a hierarchical .csv data_file (rectangular: see above); so do we

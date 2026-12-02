@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.9.4,<2"]
 build-backend = "maturin"
 
 [project]
@@ -11,8 +11,8 @@ requires-python = ">=3.11"
 dependencies = [
     "ipumspy>=0.10.0",
     "pandas>=2.2.3",
-    "pyarrow",
-    "numpy",
+    "pyarrow>=23.0.0",
+    "numpy>=2.0.0",
 ]
 
 [dependency-groups]

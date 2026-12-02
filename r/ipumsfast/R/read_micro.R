@@ -8,6 +8,7 @@
 #'
 #' @inheritParams ipumsr::read_ipums_micro
 #' @return A tibble, as from [ipumsr::read_ipums_micro()].
+#' @importFrom ipumsr read_ipums_ddi
 #' @export
 read_ipums_micro <- function(ddi,
                              vars = NULL,

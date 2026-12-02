@@ -1,9 +1,11 @@
 RECT <- c("atus_00034", "cps_00006", "cps_00361", "meps_00019", "usa_00172", "cps_00097", "cps_00157", "cps_00160")
 HIER <- c("atus_00035", "cps_00421", "meps_00045", "cps_00159")
-td <- test_path("../../../../testdata")
+# the repository's testdata/; R CMD check runs from a copy elsewhere, so it needs IPUMSFAST_TESTDATA
+td <- Sys.getenv("IPUMSFAST_TESTDATA", test_path("../../../../testdata"))
 
 # paths to testdata/<name>.xml and its data: the .dat.gz, or a gunzipped .dat in tempdir()
 fx <- function(name, form = "gz") {
+  skip_if_not(dir.exists(td), "testdata/ not found (set IPUMSFAST_TESTDATA)")  # e.g. on CRAN
   data <- file.path(td, paste0(name, ".dat.gz"))
   if (form == "dat") {
     dat <- file.path(tempdir(), paste0(name, ".dat"))

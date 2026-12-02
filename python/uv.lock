@@ -286,9 +286,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "ipumspy", specifier = ">=0.10.0" },
-    { name = "numpy" },
+    { name = "numpy", specifier = ">=2.0.0" },
     { name = "pandas", specifier = ">=2.2.3" },
-    { name = "pyarrow" },
+    { name = "pyarrow", specifier = ">=23.0.0" },
 ]
 
 [package.metadata.requires-dev]

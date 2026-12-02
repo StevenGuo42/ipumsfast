@@ -97,7 +97,6 @@ if (file.exists(mv_ofp)) {
 mv_txt <- readLines(mv_fp)
 
 # replace placeholder values
-# a loop rather than rextendr's `x = _` pipe, which needs R 4.2 (DESCRIPTION allows R 4.1)
 subs <- c(
   "@CRAN_FLAGS@" = .cran_flags, "@PROFILE@" = .profile, "@CLEAN_TARGET@" = .clean_targets,
   "@LIBDIR@" = .libdir, "@TARGET@" = .target, "@PANIC_EXPORTS@" = .panic_exports

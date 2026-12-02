@@ -10,7 +10,7 @@ from ipumspy import readers
 from pandas.api.types import pandas_dtype
 
 from . import _core
-from ._frames import to_frame
+from ._frames import row_index, to_frame
 from ._layout import PY_NA_TOKENS, encoding_supported, kind_for, rectype_descs, resolve_data_path
 
 __all__ = ["read_microdata", "read_hierarchical_microdata", "patch", "FallbackWarning"]
@@ -90,7 +90,7 @@ def read_microdata(ddi, filename=None, encoding=None, subset=None, dtype=None, *
     # per column, so columns already of the wanted dtype are never copied (pandas < 3 astype copies)
     for col, t in dtype.items():
         if df[col].dtype != pandas_dtype(t):
-            df[col] = df[col].astype(t)
+            df[col] = _cast(df[col], t)
     return df
 
 
@@ -140,12 +140,15 @@ def read_hierarchical_microdata(ddi, filename=None, encoding=None, subset=None, 
         # ipumspy concatenates its frames in record-type order, then sorts: pandas >= 3 keeps a RangeIndex only if
         # the rows are evenly spaced and each record type's rows are one block in that order
         df.index = pd.Index(rows)
-        if _blocks_in_order(rt.iloc[:1000], order):  # the prefix rules out the usual interleaved file cheaply
+        if len(rts) == 1 or not len(rows):  # one frame, or only empty ones: their index, which pandas < 3 keeps too
+            df.index = row_index(rows, len(rows))
+        elif _blocks_in_order(rt.iloc[:1000], order):  # the prefix rules out the usual interleaved file cheaply
             taken = pd.RangeIndex(1 << 62).take(rows)
             if isinstance(taken, pd.RangeIndex) and _blocks_in_order(rt, order):
                 df.index = taken
         return df
-    frames = {rt: to_frame(t, [d.name for d in ds]) for (rt, ds), t in zip(rts.items(), tables, strict=True)}
+    total = sum(len(rows) for rows, _ in tables)  # the lines ipumspy filters each record type's rows from
+    frames = {rt: to_frame(t, [d.name for d in ds], total) for (rt, ds), t in zip(rts.items(), tables, strict=True)}
 
     if dtype is not None:  # ported from ipumspy (MPL-2.0): per record type, cast from text; vars not in dtype stay text
         for df in frames.values():
@@ -154,8 +157,15 @@ def read_hierarchical_microdata(ddi, filename=None, encoding=None, subset=None, 
                 if df[col].dtype != t:
                     # floats go via their text: implied decimals ("1475.59"), or non-integer data under Int64 (raises)
                     src = df[col].astype(pd.StringDtype()) if df[col].dtype.kind == "f" else df[col]
-                    df[col] = src.astype(t)
+                    df[col] = _cast(src, t)
     return frames if as_dict else pd.concat(frames.values()).sort_index()
+
+
+def _cast(s, t):
+    """`s.astype(t)` from ipumspy's text: pd.StringDtype() (python storage before pandas 3), which a category keeps."""
+    if s.dtype == pd.StringDtype("pyarrow") and isinstance(pandas_dtype(t), pd.CategoricalDtype):
+        s = s.astype(pd.StringDtype())
+    return s.astype(t)
 
 
 def _blocks_in_order(rectype, rts):

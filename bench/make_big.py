@@ -12,6 +12,7 @@ a = ap.parse_args()
 td = Path(__file__).resolve().parent.parent / "testdata"
 with gzip.open(td / f"{a.source}.dat.gz", "rb") as f:
     unit = f.read()
+assert unit.endswith(b"\n"), "fixture must end with a newline so the copies stay whole lines"
 reps = max(1, round(a.gb * 1e9 / len(unit)))
 out = Path(a.out)
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -24,4 +25,5 @@ with open(f"{out}.dat", "wb") as f:
             gz.write(unit)
 if gz:
     gz.close()
-print(f"{out}.dat: {reps} copies x {len(unit)} bytes = {reps * len(unit)} bytes, {reps * unit.count(b'\n')} lines")
+lines = reps * unit.count(b"\n")
+print(f"{out}.dat: {reps} copies x {len(unit)} bytes = {reps * len(unit)} bytes, {lines} lines")

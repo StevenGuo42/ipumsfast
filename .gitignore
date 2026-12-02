@@ -6,3 +6,5 @@ r/ipumsfast/src/rust/target
 bench/data/
 __pycache__/
 *.pdb
+*.Rcheck/
+ipumsfast_*.tar.gz

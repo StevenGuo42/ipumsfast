@@ -71,7 +71,7 @@ test_that("ddi checks and lower_vars match ipumsr", {
 })
 
 test_that("csv and multi-byte encodings go to ipumsr", {
-  xml <- file.path(td, "cps_00158.xml")   # its data is cps_00158.csv.gz
+  xml <- fx("cps_00158")$xml   # its data is cps_00158.csv.gz
   expect_identical(ipumsfast::read_ipums_micro(xml, vars = starts_with("AS"), verbose = FALSE),
                    ipumsr::read_ipums_micro(xml, vars = starts_with("AS"), verbose = FALSE))
   ddi <- ipumsr::read_ipums_ddi(fx("cps_00157")$xml)

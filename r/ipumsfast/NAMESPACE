@@ -2,4 +2,5 @@
 
 export(read_ipums_micro)
 export(read_ipums_micro_list)
+importFrom(ipumsr,read_ipums_ddi)
 useDynLib(ipumsfast, .registration = TRUE)
