@@ -4,7 +4,7 @@ use std::sync::mpsc::sync_channel;
 
 use rayon::iter::{ParallelBridge, ParallelIterator};
 
-use crate::parse::{count_records, parse_chunk};
+use crate::parse::{count_records, parse_chunk, ChunkResult};
 use crate::source::open_chunks;
 use crate::{assemble::assemble, Layout, ReadOptions};
 
@@ -96,10 +96,19 @@ pub fn read(path: &Path, layout: &Layout, opts: &ReadOptions) -> Result<ReadOutp
         return Err(ReadError::Cancelled);
     }
     results.sort_unstable_by_key(|r| r.0);
+    join(results.into_iter().map(|r| r.1), layout, opts)
+}
 
-    let mut ok = Vec::with_capacity(results.len());
+/// Assemble chunk results given in file order, or return the first error, a `BadValue` line counted
+/// from the first chunk.
+pub(crate) fn join(
+    results: impl Iterator<Item = Result<ChunkResult, ReadError>>,
+    layout: &Layout,
+    opts: &ReadOptions,
+) -> Result<ReadOutput, ReadError> {
+    let mut ok = Vec::with_capacity(results.size_hint().0);
     let mut lines = 0;
-    for (_, r) in results {
+    for r in results {
         match r {
             Ok(c) => {
                 lines += c.lines;
@@ -119,7 +128,7 @@ pub fn read(path: &Path, layout: &Layout, opts: &ReadOptions) -> Result<ReadOutp
 
 /// Ruling R7: a bad layout is an error here, not a panic in a rayon worker (which would cross
 /// into Python or R and can kill the user's session).
-fn check(layout: &Layout) -> Result<(), ReadError> {
+pub(crate) fn check(layout: &Layout) -> Result<(), ReadError> {
     let bad = |m: String| Err(ReadError::Layout(m));
     if let Some(c) = layout.columns.iter().find(|c| c.start > c.end) {
         return bad(format!("column '{}' starts after its end", c.name));

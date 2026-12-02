@@ -37,7 +37,7 @@ fn lines(chunk: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 /// The record-type field clipped to the line, trimmed if `opts.trim_rectype`.
-fn rectype<'a>(line: &'a [u8], (start, end): (usize, usize), opts: &ReadOptions) -> &'a [u8] {
+pub(crate) fn rectype<'a>(line: &'a [u8], (start, end): (usize, usize), opts: &ReadOptions) -> &'a [u8] {
     let raw = &line[start.min(line.len())..end.min(line.len())];
     if opts.trim_rectype {
         trim(raw)
@@ -48,7 +48,7 @@ fn rectype<'a>(line: &'a [u8], (start, end): (usize, usize), opts: &ReadOptions)
 
 /// Index into `layout.record_types` of a line's record type (rectangular: 0), `None` if unknown.
 /// `count_records` and `parse_chunk` both use this, so the reader's `max_rows` count can't drift.
-fn record_type(line: &[u8], layout: &Layout, opts: &ReadOptions) -> Result<Option<usize>, ReadError> {
+pub(crate) fn record_type(line: &[u8], layout: &Layout, opts: &ReadOptions) -> Result<Option<usize>, ReadError> {
     let Some(field) = layout.rectype_field else { return Ok(Some(0)) };
     if line.len() < field.1 {
         return match opts.short_line {
@@ -170,6 +170,23 @@ pub(crate) fn parse_chunk(chunk: &[u8], layout: &Layout, opts: &ReadOptions, lim
         }
     }
     Ok(ChunkResult { tables: out, failures, lines: line_no, unknown })
+}
+
+/// `n` all-missing rows of the one long (or rectangular) table: hipread's chunked readers give each
+/// blank line one.
+pub(crate) fn missing_rows(n: u64, layout: &Layout, opts: &ReadOptions) -> ChunkResult {
+    let mut r = parse_chunk(b"", layout, opts, 0).expect("an empty chunk parses");
+    let t = &mut r.tables[0];
+    for (col, spec) in t.columns.iter_mut().zip(&layout.columns) {
+        for _ in 0..n {
+            push(col, &mut Failures::default(), spec, None, opts, 0, 0).expect("a missing field can't fail");
+        }
+    }
+    if layout.rectype_field.is_some() {
+        t.row_numbers.extend(0..n);
+    }
+    r.lines = n;
+    r
 }
 
 fn empty(s: &ColumnSpec, rows: usize) -> ColumnData {
