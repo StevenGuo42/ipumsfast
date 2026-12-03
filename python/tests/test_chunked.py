@@ -51,6 +51,16 @@ def test_chunksize_none_equals_ipumspy():
     assert_same_frame(chunk_dict(ipumsfast.read_microdata_chunked(ddi, data)), expected)
 
 
+@pytest.mark.parametrize("nrows", [None, 0, 5])
+def test_chunksize_none_is_one_full_read(monkeypatch, nrows):
+    # read as read_microdata reads (parsing while reading), not as one stream batch holding the whole raw file
+    monkeypatch.setattr(ipumsfast._core, "Stream", None)
+    ddi, data = ddi_and_data("cps_00006")
+    kwargs = {} if nrows is None else {"nrows": nrows}
+    expected = {} if nrows == 0 else {0: ipumsfast.read_microdata(ddi, data, **kwargs)}  # nrows=0: no chunk
+    assert_same_frame(chunk_dict(ipumsfast.read_microdata_chunked(ddi, data, **kwargs)), expected)
+
+
 @pytest.mark.parametrize("nrows", [0, 1, 10, 2500])
 def test_nrows_with_chunks(nrows):
     ddi, data = ddi_and_data("cps_00006")
@@ -68,6 +78,24 @@ def test_empty_file_chunks(tmp_path, kwargs, user_dtype):
     dtype = lambda: ddi.get_all_types(type_format="pandas_type") if user_dtype else None  # noqa: E731
     expected = chunk_dict(readers.read_microdata_chunked(ddi, data, dtype=dtype(), **kwargs))
     assert_same_frame(chunk_dict(ipumsfast.read_microdata_chunked(ddi, data, dtype=dtype(), **kwargs)), expected)
+
+
+@pytest.mark.parametrize("chunksize", [7, 10])
+def test_bad_value_names_file_line(tmp_path, chunksize):
+    # a letter in a numeric column on line 25: ipumspy's (pandas') message names no line; ours names the file's
+    # line, as read_microdata's does, not the line within the chunk
+    ddi, gz = ddi_and_data("cps_00006")
+    col = next(d for d in ddi.data_description if d.vartype in ("numeric", "integer") and not d.shift
+               and d.end - d.start >= 2)
+    lines = gzip.decompress(gz.read_bytes()).decode("latin-1").splitlines(keepends=True)[:40]
+    lines[24] = lines[24][: col.start] + "ab".rjust(col.end - col.start) + lines[24][col.end :]
+    data = tmp_path / "bad.dat"
+    data.write_text("".join(lines), encoding="latin-1", newline="")
+    with pytest.raises(ValueError, match=r" on line 25$") as full:
+        ipumsfast.read_microdata(ddi, data)
+    with pytest.raises(ValueError) as chunked:
+        list(ipumsfast.read_microdata_chunked(ddi, data, chunksize=chunksize))
+    assert str(chunked.value) == str(full.value)
 
 
 @pytest.mark.parametrize("chunksize", [0, -1, 1.5, "a"])

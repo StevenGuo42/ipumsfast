@@ -44,6 +44,39 @@ test_that("yield hipread edge cases equal ipumsr", {
   }
 })
 
+test_that("yields of an empty .dat.gz equal ipumsr: one empty yield, then done", {
+  f <- tempfile(fileext = ".dat.gz")
+  close(gzfile(f, "wb")) # a gzip of no content
+  for (name in c("cps_00159", "cps_00157")) {
+    ddi <- ipumsr::read_ipums_ddi(fx(name)$xml)
+    for (reader in READERS) {
+      r <- same_yield(reader, ddi, data_file = f, verbose = FALSE)
+      expect_identical(r[[3]][c("cur_pos", "done")], list(cur_pos = 1, done = TRUE)) # after yield(7)
+    }
+  }
+})
+
+test_that("after a read error a yield is done, and yield() raises again (deliberate deviation)", {
+  # ipumsr's yield skips the bad line and goes on; ours stays failed, so this loop must end
+  f <- synthetic_dat("cps_00159", function(l) {
+    l[20] <- substr(l[20], 1, 5) # too short
+    l
+  })
+  ddi <- ipumsr::read_ipums_ddi(fx("cps_00159")$xml)
+  for (reader in READERS) {
+    y <- getExportedValue("ipumsfast", reader)(ddi, data_file = f, verbose = FALSE)
+    i <- 0
+    while (!y$is_done() && i < 10) {
+      i <- i + 1
+      tryCatch(y$yield(7), error = function(e) NULL)
+    }
+    expect_identical(i, 3) # lines 1-7, 8-14, then the error
+    expect_true(y$is_done())
+    expect_error(y$yield(7), "stream failed earlier: Line is too short for rectype.", fixed = TRUE)
+    expect_true(y$is_done())
+  }
+})
+
 test_that("yield reset() mid-file starts over", {
   ddi <- ipumsr::read_ipums_ddi(fx("cps_00159")$xml)
   for (reader in READERS) {
@@ -92,7 +125,7 @@ test_that("invalid yield n errors as ipumsr's", {
   for (reader in READERS) {
     ours <- getExportedValue("ipumsfast", reader)(ddi, verbose = FALSE)
     theirs <- getExportedValue("ipumsr", reader)(ddi, verbose = FALSE)
-    for (n in list(-1, c(1, 2), "a", 1.5, NA, NA_integer_, Inf, NULL, 0)) {
+    for (n in list(-1, -1e-9, c(1, 2), "a", 1.5, NA, NA_integer_, Inf, NULL, 0)) {
       expect_identical(run(err(ours$yield(n))), run(err(theirs$yield(n))))
       expect_identical(ours$cur_pos, theirs$cur_pos)
     }

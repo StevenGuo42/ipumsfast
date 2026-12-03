@@ -21,7 +21,7 @@ fwf_stream_open <- function(path, names, starts, ends, kinds, decimals, rt_start
 #' @noRd
 fwf_stream_next <- function(stream, n) .Call(wrap__fwf_stream_next, stream, n)
 
-#' True once a batch has reached the end of the file.
+#' True once a batch has reached the end of the file, or the stream has failed.
 #' @noRd
 fwf_stream_is_done <- function(stream) .Call(wrap__fwf_stream_is_done, stream)
 

@@ -380,7 +380,34 @@ fn error_fails_the_stream() {
             let again = s.next_batch(7).unwrap_err();
             assert_eq!(again.to_string(), format!("stream failed earlier: {err}"));
         }
-        assert!(!s.is_done());
+        assert!(s.is_done()); // a terminal failure: a loop until is_done() ends
+        assert!(s.next_batch(7).is_err()); // and is_done() hides no error
+    }
+}
+
+#[test]
+fn rows_bad_value_names_file_line() {
+    // a bad AGE on non-blank line 25, with blank lines before it
+    let data: Vec<u8> = (0..30)
+        .flat_map(|i| {
+            let age = if i == 24 { "ab".to_string() } else { format!("{i:2}") };
+            format!("{i:04}12345{age}abc\n{}", if i % 6 == 0 { "\n" } else { "" }).into_bytes()
+        })
+        .collect();
+    for f in files(&data) {
+        let whole = read(f.path(), &rect(Shape::Tables), &opts()).unwrap_err().to_string();
+        assert_eq!(whole, "In variable 'AGE', could not convert 'ab' on line 25");
+        for n in [1, 7, 10, 1000] {
+            let mut s = Stream::open(f.path(), rect(Shape::Tables), opts(), Batching::Rows).unwrap();
+            let err = loop {
+                match s.next_batch(n) {
+                    Ok(Some(_)) => {}
+                    Ok(None) => panic!("no error"),
+                    Err(e) => break e.to_string(),
+                }
+            };
+            assert_eq!(err, whole, "n {n}");
+        }
     }
 }
 
@@ -395,16 +422,31 @@ fn hipread_unterminated_last_line_ends_stream() {
     }
 }
 
-/// An empty file gives no batch at all, even for `n == 0`: hipread is done before its first line.
+/// An empty file gives no batch in `Rows`, even for `n == 0`.
 #[test]
-fn empty_file_gives_no_batch() {
+fn rows_empty_file_gives_no_batch() {
     for f in files(b"") {
-        for batching in [Batching::Rows, Batching::Hipread] {
-            for n in [0, 2] {
-                let mut s = Stream::open(f.path(), rect(Shape::Long), opts(), batching).unwrap();
-                assert!(s.next_batch(n).unwrap().is_none());
-                assert!(s.is_done());
-            }
+        for n in [0, 2] {
+            let mut s = Stream::open(f.path(), rect(Shape::Long), opts(), Batching::Rows).unwrap();
+            assert!(s.next_batch(n).unwrap().is_none());
+            assert!(s.is_done());
+        }
+    }
+}
+
+/// In `Hipread` an empty file gives one empty batch, then is done: hipread's chunked readers hand
+/// the callback one empty chunk, its yields one empty tibble.
+#[test]
+fn hipread_empty_file_gives_one_empty_batch() {
+    for f in files(b"") {
+        for shape in [Shape::Long, Shape::Tables] {
+            let mut s = Stream::open(f.path(), hier(shape), opts(), Batching::Hipread).unwrap();
+            assert!(!s.is_done());
+            let b = s.next_batch(2).unwrap().unwrap();
+            assert_eq!(b.lines, 0);
+            assert_same(&b.output, &read(f.path(), &hier(shape), &opts()).unwrap()); // empty tables, `read`'s shape
+            assert!(s.is_done());
+            assert!(s.next_batch(2).unwrap().is_none());
         }
     }
 }

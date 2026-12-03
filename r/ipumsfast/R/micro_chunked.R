@@ -55,6 +55,7 @@ read_ipums_micro_chunked <- function(ddi,
   }
 
   rt_info <- ddi_to_rtinfo(ddi)
+  on.exit(callback$finally(), add = TRUE) # where hipread registers it: before chunk_size and opening the file
   check_chunk_size(chunk_size)
   s <- stream_open(found, ddi, rt_info, "long")
   chunked_loop(s, callback, chunk_size)
@@ -104,6 +105,7 @@ read_ipums_micro_list_chunked <- function(ddi,
   rt_info <- ddi_to_rtinfo(rt_ddi)
   # from ipumsr's ddi_to_colspec(ddi, "list", verbose); the core reads rectangular data as one table P
   if (verbose && ddi$file_type == "rectangular") cat("Assuming data rectangularized to 'P' record type")
+  on.exit(callback$finally(), add = TRUE) # where hipread registers it: before chunk_size and opening the file
   check_chunk_size(chunk_size)
   s <- stream_open(found, ddi, rt_info, "tables")
   chunked_loop(s, callback, chunk_size)
@@ -119,12 +121,10 @@ check_chunk_size <- function(chunk_size) {
 }
 
 # hipread's chunked read loop: hands callback each chunk_size lines of stream s and the position of
-# the chunk's first line while callback$continue(), then returns callback$result()
+# the chunk's first line while callback$continue(), then returns callback$result(); closes s (the
+# caller runs callback$finally() after)
 chunked_loop <- function(s, callback, chunk_size) {
-  on.exit({
-    stream_close(s)
-    callback$finally()
-  }, add = TRUE)
+  on.exit(stream_close(s), add = TRUE)
   more <- function() {
     x <- callback$continue()
     if (!is.logical(x) || length(x) != 1) {

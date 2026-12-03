@@ -70,5 +70,10 @@ EDITS <- list(
     append(l, "", after = 6)
   },
   unknown_record_type = function(l) append(l, paste0("X", substring(l[2], 2)), after = 8),
+  # one chunk with both warnings: their order
+  unknown_record_type_and_bad = function(l) {
+    substr(l[7], 11, 12) <- "ab" # PERNUM, numeric
+    append(l, paste0("X", substring(l[2], 2)), after = 8)
+  },
   extra_empty_chunk = function(l) l[1:6]
 )

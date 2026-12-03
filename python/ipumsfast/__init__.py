@@ -88,10 +88,15 @@ def read_microdata_chunked(ddi, filename=None, encoding=None, subset=None, chunk
     types = dtype if dtype is not None else {
         d.name: pd.StringDtype("pyarrow") if kind_for(d) == "str" else d.pandas_type for d in descs
     }
+    if chunksize is None:  # the whole file as one chunk, as pandas; read as read_microdata reads, parsing while reading
+        tables, _ = _core.read(**args)  # also for nrows=0, so a missing file still raises
+        if kwargs.get("nrows") != 0:  # pandas yields its chunk even when empty, unless nrows=0
+            yield _set_types(to_frame(tables[0], names), types)
+        return
     stream = _core.Stream(**args)
     try:
         chunksize = _validate_chunksize(chunksize)  # after opening the file, as pandas: a missing file wins
-        n = (1 << 64) - 1 if chunksize is None else min(chunksize, (1 << 64) - 1)  # None: the whole file, as pandas
+        n = min(chunksize, (1 << 64) - 1)
         start, first = 0, kwargs.get("nrows") != 0  # pandas yields its first chunk even when empty, unless nrows=0
         while (batch := stream.next_batch(n)) is not None or first:
             first = False

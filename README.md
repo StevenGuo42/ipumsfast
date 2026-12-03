@@ -101,12 +101,17 @@ R (ipumsr):
 - A read can't be interrupted with Esc or Ctrl-C.
 - A numeric field with junk after its digits (for example `1x62`, only seen in corrupted files) is `NA`
   with a warning; ipumsr silently keeps the leading digits.
-- A record type that isn't in the DDI gives one warning per distinct value; ipumsr warns once per line.
+- In `read_ipums_micro()` and `read_ipums_micro_list()`, a record type that isn't in the DDI gives one warning
+  per distinct value; ipumsr warns once per line. The chunked and yield readers warn once per line, as ipumsr does.
 - The yield readers decode text as the DDI declares. ipumsr's yield readers decode as UTF-8 (they pass a
   non-existent `ddi$encoding`), so non-ASCII Latin-1 text differs.
 - An invalid `chunk_size` (0, negative, `NA`, not whole) gives the error "chunk_size must be a positive
   integer"; ipumsr's chunked readers hang (0) or misbehave.
 - A data file without a final newline: hipread's yield errors on the next call, ipumsfast reports done.
+- An empty `.dat` data file: ipumsr errors ("Cannot read file"); ipumsfast reads it as ipumsr reads an empty
+  `.dat.gz` (the chunked readers give one empty chunk, the yields one empty data frame and then `NULL`).
+- After a read error (for example a line too short), a yield object is done and `yield()` raises the error
+  again. ipumsr's goes on with the lines after the bad one.
 - `n_max` must be a whole number, and the error for a bad one has different text. ipumsr also accepts numbers
   within rounding fuzz of a whole number, and errors above `.Machine$integer.max`.
 - A bare `ipums_conditions()` call doesn't know about reads made by ipumsfast; use `ipums_conditions(ddi)`.

@@ -158,7 +158,7 @@ check_yield <- function(n) {
   if (length(n) > 1) stop("n must be length one")
   i <- as.integer(n)
   if (!isTRUE(all.equal(n, i))) stop("invalid argument type")
-  if (i < 0) stop("n must be a positive integer")
+  if (n < 0) stop("n must be a positive integer")
   i
 }
 

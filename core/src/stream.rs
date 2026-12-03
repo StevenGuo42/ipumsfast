@@ -56,6 +56,9 @@ pub struct Stream {
     split: usize,
     /// message of the error that failed the stream
     failed: Option<String>,
+    /// lines earlier batches parsed, as `join` counts them, so a `BadValue`'s line counts from the
+    /// file's start (in `Rows`, the file's non-blank lines)
+    seen: u64,
 }
 
 /// Part of a batch, parsed on its own.
@@ -84,13 +87,13 @@ impl Stream {
             Batching::Hipread => u64::MAX,
         };
         let split = (opts.chunk_bytes / rayon::current_num_threads()).max(256 << 10);
-        let (buf, pos, done, failed) = (Arc::default(), 0, false, None);
-        Ok(Stream { layout, opts, batching, rx, reader: Some(reader), stop, buf, pos, left, done, split, failed })
+        let (buf, pos, done, failed, seen) = (Arc::default(), 0, false, None, 0);
+        Ok(Stream { layout, opts, batching, rx, reader: Some(reader), stop, buf, pos, left, done, split, failed, seen })
     }
 
     /// The next batch of `n` (see `Batching`), or `None` once the file is done. An empty file gives
-    /// no batch at all (hipread is done before its first line). After an error every later call
-    /// fails too, rather than lose the lines that batch had taken.
+    /// no batch at all in `Rows`, and one empty batch in `Hipread`, as hipread's readers do. After an
+    /// error every later call fails too, rather than lose the lines that batch had taken.
     pub fn next_batch(&mut self, n: u64) -> Result<Option<Batch>, ReadError> {
         if let Some(e) = &self.failed {
             return Err(ReadError::Failed(e.clone()));
@@ -106,7 +109,7 @@ impl Stream {
         if cancelled(&self.opts) {
             return Err(ReadError::Cancelled);
         }
-        if self.buf.is_empty() && !self.done {
+        if self.batching == Batching::Rows && self.buf.is_empty() && !self.done {
             // nothing read yet (chunks are never empty): find out now whether the file is empty
             match self.recv()? {
                 Some(c) => self.buf = Arc::new(c),
@@ -138,16 +141,24 @@ impl Stream {
         if cancelled(opts) {
             return Err(ReadError::Cancelled);
         }
-        let mut output = join(results.into_iter(), layout, opts)?;
+        let seen: u64 = results.iter().flatten().map(|c| c.lines).sum();
+        let mut output = match join(results.into_iter(), layout, opts) {
+            Err(ReadError::BadValue { column, value, line }) => {
+                return Err(ReadError::BadValue { column, value, line: line + self.seen });
+            }
+            r => r?,
+        };
+        self.seen += seen;
         if let Some(w) = warning {
             output.warnings.insert(0, w);
         }
         Ok(Some(Batch { output, lines }))
     }
 
-    /// True once a batch has reached the end of the file.
+    /// True once a batch has reached the end of the file, or the stream has failed (`next_batch`
+    /// then keeps failing).
     pub fn is_done(&self) -> bool {
-        self.done
+        self.done || self.failed.is_some()
     }
 
     /// The next raw chunk, `None` at the end of the file. Polls so a cancel isn't stuck behind a

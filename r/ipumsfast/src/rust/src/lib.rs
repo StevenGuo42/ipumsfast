@@ -89,7 +89,7 @@ fn fwf_stream_next(stream: Robj, n: f64) -> Res<Robj> {
     next().map_err(escape)
 }
 
-/// True once a batch has reached the end of the file.
+/// True once a batch has reached the end of the file, or the stream has failed.
 /// @noRd
 #[extendr]
 fn fwf_stream_is_done(stream: Robj) -> Res<bool> {

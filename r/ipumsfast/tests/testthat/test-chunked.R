@@ -3,6 +3,15 @@ READERS <- c("read_ipums_micro_chunked", "read_ipums_micro_list_chunked")
 # a callback recording every chunk and its position
 rec_cb <- function(env) ipumsr::IpumsListCallback$new(function(x, pos) list(x = x, pos = pos))
 
+# an IpumsListCallback noting that finally() ran
+Recorder <- R6::R6Class("Recorder", inherit = ipumsr::IpumsListCallback, public = list(
+  finished = FALSE,
+  finally = function() {
+    self$finished <- TRUE
+    super$finally()
+  }
+))
+
 # a plain function (so a side-effect callback) recording each chunk into env; stops once pos > 50
 stopper <- function(env) function(x, pos) {
   env$rec <- c(env$rec, list(list(x = x, pos = pos)))
@@ -67,19 +76,42 @@ test_that("hipread edge cases equal ipumsr", {
     for (reader in READERS) for (n in if (e == "extra_empty_chunk") 3 else c(3, 1000)) {
       r <- same(reader, ddi, chunk_size = n, data_file = f, verbose = FALSE)
       if (e %in% c("blank_before_bad", "unknown_record_type")) expect_gt(length(r$conditions), 0)
+      if (e == "unknown_record_type_and_bad" && n > 3) expect_gt(length(r$conditions), 1)
       if (e == "extra_empty_chunk") expect_length(r$value, 3)
     }
   }
 })
 
-test_that("a callback error closes the data file and runs finally()", {
-  Recorder <- R6::R6Class("Recorder", inherit = ipumsr::IpumsListCallback, public = list(
-    finished = FALSE,
-    finally = function() {
-      self$finished <- TRUE
-      super$finally()
+test_that("an empty .dat.gz equals ipumsr: one empty chunk at pos 1", {
+  f <- tempfile(fileext = ".dat.gz")
+  close(gzfile(f, "wb")) # a gzip of no content
+  for (name in c("cps_00159", "cps_00157")) {
+    ddi <- ipumsr::read_ipums_ddi(fx(name)$xml)
+    for (reader in READERS) {
+      r <- same(reader, ddi, chunk_size = 10, data_file = f, verbose = FALSE)
+      expect_length(r$value, 1)
+      expect_identical(r$value[[1]]$pos, 1L)
     }
-  ))
+  }
+})
+
+test_that("finally() runs when the data file can't be opened or read", {
+  f <- tempfile(fileext = ".dat.gz")
+  writeBin(as.raw(c(0x1f, 0x8b, 1:30)), f) # a corrupt gzip: the first read fails
+  ddi <- ipumsr::read_ipums_ddi(fx("cps_00157")$xml)
+  for (reader in READERS) {
+    ours <- getExportedValue("ipumsfast", reader)
+    cb <- Recorder$new(function(x, pos) pos)
+    expect_error(ours(ddi, cb, data_file = f, verbose = FALSE))
+    expect_true(cb$finished)
+    cb <- Recorder$new(function(x, pos) pos)
+    with_mocked_bindings(expect_error(ours(ddi, cb, data_file = f, verbose = FALSE), "cannot open"),
+                         stream_open = function(...) stop("cannot open"))
+    expect_true(cb$finished)
+  }
+})
+
+test_that("a callback error closes the data file and runs finally()", {
   fails <- function() {
     calls <- 0
     function(x, pos) {
