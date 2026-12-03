@@ -1,7 +1,7 @@
 # Benchmark results
 
 Machine: Intel Core Ultra 9 275HX, 24 cores / 24 threads, 102.5 GB RAM (96 GiB class), Windows 11, F: drive. Release builds.
-Each run is a fresh process; peak = peak working set (`psutil` in Python, `ps::ps_memory_info()` in R). R peak memory was measured on the 1 GB file only; the 10 GB R rows give the frame size (`object.size`).
+Each run is a fresh process; peak = peak working set (`psutil` in Python, `ps::ps_memory_info()` in R). In the full-read tables, R peak memory was measured on the 1 GB file only and the 10 GB R rows give the frame size (`object.size`); the streaming section reports R peaks at 1, 5 and 10 GB.
 Data: `bench/make_big.py` repeats the fixture (usa_00172 rectangular, 10 vars; cps_00421 hierarchical, 14 vars incl. 3 record types). `.dat.gz` written with gzip level 1 (2.66 GB).
 The synthetic file is one fixture repeated, and the runs were probably on a warm page cache (the file had just been written or read), so times for a cold read from disk may be longer.
 
@@ -51,7 +51,7 @@ Chunk size 100,000 rows, usa_00172 rectangular `.dat`, fresh process per run, re
 Targets:
 
 - Python, whole 10 GB file in 100,000-row chunks <= 2x the full read: **pass**, 10.5-10.8 s against 12.5-13.0 s (0.8-0.9x).
-- R faster than ipumsr's chunked reader (1 GB, same N): **pass**, 1.9 s against 3.4-3.5 s (1.8x). R's time is dominated by the per-chunk callback and its labelling, which we cannot change (the 10 GB R chunked run takes 18 s against 10 s for the full read).
+- R faster than ipumsr's chunked reader (1 GB, same N): **pass**, 1.9 s against 3.4-3.5 s (1.8x). R's streaming time is probably dominated by the per-chunk callback and its labelling, which we cannot change (not measured; the 10 GB R chunked run takes 18 s against 10 s for the full read).
 - Memory flat in file size: **pass**, peak 0.55-0.57 GB (Python) and 0.66 GB (R) on 1, 5 and 10 GB.
   ipumspy's chunked reader peaks lower on 1 GB (0.20 GB) but takes 30x as long.
 

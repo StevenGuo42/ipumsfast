@@ -76,6 +76,6 @@ These inputs are passed unchanged to ipumsr's own reader:
 ## Speed of the streaming readers
 
 On a 1 GB rectangular extract with `chunk_size = 100000`, `read_ipums_micro_chunked()` takes 1.9 s against
-ipumsr's 3.4 s (ipumsr's callback labelling costs about 5 ms per chunk, which ipumsfast can't change). Streaming
+ipumsr's 3.4-3.5 s. Streaming
 a 10 GB file takes 18 s. Peak memory is 0.66 GB on 1, 5 and 10 GB files. See
 [bench/RESULTS.md](../../bench/RESULTS.md).

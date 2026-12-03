@@ -8,8 +8,7 @@ if ("--chunked" %in% a) {
   f <- if (official) ipumsr::read_ipums_micro_chunked else ipumsfast::read_ipums_micro_chunked
   t <- system.time(f(ddi, function(x, pos) rows <<- rows + nrow(x), chunk_size = n, data_file = a[2], verbose = FALSE))
   peak <- ps::ps_memory_info()[["peak_wset"]]
-  cat(sprintf("reader=%s chunked=%d rows=%.0f elapsed_s=%.1f peak_gb=%.2f
-",
+  cat(sprintf("reader=%s chunked=%d rows=%.0f elapsed_s=%.1f peak_gb=%.2f\n",
               if (official) "ipumsr" else "ipumsfast", n, rows, t[["elapsed"]], peak / 1e9))
   quit()
 }
