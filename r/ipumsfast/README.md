@@ -1,7 +1,7 @@
 # ipumsfast
 
 A faster, drop-in replacement for the IPUMS microdata readers in [ipumsr](https://github.com/ipums/ipumsr):
-`read_ipums_micro()` and `read_ipums_micro_list()`. It reads fixed-width `.dat` and `.dat.gz` files in
+`read_ipums_micro()` and `read_ipums_micro_list()`, plus the chunked and yield readers. It reads fixed-width `.dat` and `.dat.gz` files in
 parallel with a reader written in Rust, and returns the same tibbles as ipumsr: the same column types
 and order, value labels and other variable attributes, and `NA`s.
 
@@ -38,8 +38,9 @@ data <- read_ipums_micro(ddi)
 records <- read_ipums_micro_list(ddi)   # hierarchical extracts
 ```
 
-`library(ipumsfast)` also attaches ipumsr, and its `read_ipums_micro()` and `read_ipums_micro_list()` mask
-ipumsr's. Every other ipumsr function is ipumsr's own. Calls written as `ipumsr::read_ipums_micro()`, and
+`library(ipumsfast)` also attaches ipumsr, and its `read_ipums_micro()`, `read_ipums_micro_list()`,
+`read_ipums_micro_chunked()`, `read_ipums_micro_list_chunked()`, `read_ipums_micro_yield()` and
+`read_ipums_micro_list_yield()` mask ipumsr's. Every other ipumsr function is ipumsr's own. Calls written as `ipumsr::read_ipums_micro()`, and
 calls from inside other packages, still go to ipumsr's slower reader.
 
 ## What goes to ipumsr
@@ -59,6 +60,11 @@ These inputs are passed unchanged to ipumsr's own reader:
 - A numeric field with junk after its digits (for example `1x62`) becomes `NA` with a warning. ipumsr
   silently keeps the leading digits (`1`). This only happens on corrupted data files.
 - A record type that isn't in the DDI gives one warning per distinct value. ipumsr warns once per line.
+- The yield readers decode text as the DDI declares. ipumsr's yield readers decode as UTF-8 (they pass a
+  non-existent `ddi$encoding`), so non-ASCII Latin-1 text differs.
+- An invalid `chunk_size` (0, negative, `NA`, not whole) gives the error "chunk_size must be a positive
+  integer". ipumsr's chunked readers hang (0) or misbehave.
+- A data file without a final newline: hipread's yield errors on the next call, ipumsfast reports done.
 - An invalid `n_max` (not a whole number, `NA`, not numeric) gives the error "n_max must be a positive
   integer". ipumsr's errors for these say something else, for example "invalid argument type".
 - `n_max` must be an exact whole number. ipumsr also accepts numbers within rounding fuzz of one (for
@@ -66,3 +72,10 @@ These inputs are passed unchanged to ipumsr's own reader:
   above `.Machine$integer.max` (about 2.1 billion); ipumsfast reads up to that many lines.
 - With `verbose = TRUE`, the message points to `ipums_conditions()`, but a bare `ipums_conditions()` call
   doesn't know about reads made by ipumsfast. Use `ipums_conditions(ddi)` instead.
+
+## Speed of the streaming readers
+
+On a 1 GB rectangular extract with `chunk_size = 100000`, `read_ipums_micro_chunked()` takes 1.9 s against
+ipumsr's 3.4 s (ipumsr's callback labelling costs about 5 ms per chunk, which ipumsfast can't change). Streaming
+a 10 GB file takes 18 s. Peak memory is 0.66 GB on 1, 5 and 10 GB files. See
+[bench/RESULTS.md](../../bench/RESULTS.md).

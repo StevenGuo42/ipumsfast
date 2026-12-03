@@ -1,4 +1,4 @@
-"""python bench.py <xml> <data> [--official]: time one full read in this (fresh) process."""
+"""python bench.py <xml> <data> [--official] [--chunked N]: time one full (or N-row-chunk streaming) read in this (fresh) process."""
 import sys, time, os, warnings
 
 import psutil
@@ -8,7 +8,17 @@ xml, data = sys.argv[1], sys.argv[2]
 official = "--official" in sys.argv
 if not official:
     import ipumsfast
+    ipumsfast.patch()  # so readers.read_microdata_chunked is ours
 d = readers.read_ipums_ddi(xml)
+if "--chunked" in sys.argv:
+    n = int(sys.argv[sys.argv.index("--chunked") + 1])
+    t = time.perf_counter()
+    rows = sum(len(c) for c in readers.read_microdata_chunked(d, data, chunksize=n))
+    wall = time.perf_counter() - t
+    mi = psutil.Process().memory_info()
+    peak = mi.peak_wset if os.name == "nt" else mi.rss
+    print(f"reader={'ipumspy' if official else 'ipumsfast'} chunked={n} rows={rows} wall_s={wall:.1f} peak_gb={peak/1e9:.2f}")
+    sys.exit()
 hier = d.file_description.structure == "hierarchical"
 t = time.perf_counter()
 if official:

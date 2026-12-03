@@ -1,7 +1,7 @@
 # ipumsfast
 
 A faster, drop-in replacement for the IPUMS fixed-width readers in [ipumspy](https://github.com/ipums/ipumspy):
-`readers.read_microdata` and `readers.read_hierarchical_microdata`. It reads `.dat` and `.dat.gz` files in parallel.
+`readers.read_microdata`, `readers.read_hierarchical_microdata` and `readers.read_microdata_chunked`. It reads `.dat` and `.dat.gz` files in parallel.
 
 This is a community package, not an official IPUMS one. See the
 [IPUMS citation requirements](https://www.ipums.org/about/citation) for how to cite the data you read with it.
@@ -19,10 +19,10 @@ pip install ipumsfast
 Either replace the import:
 
 ```python
-from ipumsfast import read_microdata, read_hierarchical_microdata
+from ipumsfast import read_microdata, read_hierarchical_microdata, read_microdata_chunked
 ```
 
-or patch ipumspy, so code that calls `ipumspy.readers.read_microdata` gets the fast reader:
+or patch ipumspy, so code that calls `ipumspy.readers.read_microdata` gets the fast readers:
 
 ```python
 import ipumsfast; ipumsfast.patch()
@@ -35,6 +35,7 @@ Code that did `from ipumspy.readers import read_microdata` before `patch()` keep
 
 These inputs are passed unchanged to ipumspy's own reader, with a `FallbackWarning`:
 
+- `read_microdata_chunked` on a hierarchical DDI
 - `.csv` and `.parquet` files
 - open file objects as `filename`
 - any keyword argument other than `nrows`
@@ -50,3 +51,14 @@ These inputs are passed unchanged to ipumspy's own reader, with a `FallbackWarni
 - Running out of memory during a read aborts the Python process, as Rust does on a failed allocation.
   ipumspy raises a `MemoryError`, which you can catch.
 - UTF-8 and other multi-byte encodings fall back instead of being read by ipumsfast.
+- Blank lines inside a data file count toward `chunksize` and `nrows` in pandas but not in ipumsfast (IPUMS
+  extracts have none). This also applies to `read_microdata(nrows=...)`.
+- On pandas 2.2.3, `read_microdata_chunked(chunksize=None, nrows=...)` makes ipumspy raise a pandas
+  `TypeError`; ipumsfast returns one capped chunk (what pandas 3 does).
+- `nrows=-1`, or a float `chunksize` <= -1.0, raises `OverflowError` where pandas yields nothing or odd chunks.
+
+## Speed of `read_microdata_chunked`
+
+Streaming a 10 GB rectangular `.dat` (164 million rows) in 100,000-row chunks takes 10.5-10.8 s, against
+12.5-13 s for the full read. Peak memory is 0.56 GB on 1, 5 and 10 GB files. ipumspy's chunked reader takes
+40.8 s on 1 GB; ipumsfast takes 1.3 s. See [bench/RESULTS.md](../bench/RESULTS.md).

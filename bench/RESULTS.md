@@ -32,6 +32,36 @@ R peaks come from two fresh `Rscript bench/bench.R` runs per reader on a regener
 
 Official readers were deliberately not run at 10 GB (ipumspy peaks at ~10x the frame and froze this machine; extrapolated ~10 min and ~145 GB).
 
+## Streaming readers
+
+Chunk size 100,000 rows, usa_00172 rectangular `.dat`, fresh process per run, release builds (Python: `maturin develop --release`; R: `R CMD INSTALL` with `DEBUG` unset, whose log shows `cargo build --release`). Python counts rows over the generator; R's callback adds `nrow(x)` to a counter. Two runs each, shown as a range.
+
+| File | Reader | Time | Peak (peak working set) |
+|---|---|---|---|
+| 1 GB (16.4 M rows) | ipumsfast Python `read_microdata_chunked` | 1.3 s | 0.55-0.56 GB |
+| 1 GB | ipumspy `read_microdata_chunked` | 40.7-40.9 s | 0.20 GB |
+| 1 GB | ipumsfast R `read_ipums_micro_chunked` | 1.9 s | 0.66 GB |
+| 1 GB | ipumsr `read_ipums_micro_chunked` | 3.4-3.5 s | 1.19 GB |
+| 5 GB (82.0 M rows) | ipumsfast Python | 5.4 s | 0.57 GB |
+| 5 GB | ipumsfast R | 9.1-9.3 s | 0.66 GB |
+| 10 GB (163.9 M rows) | ipumsfast Python | 10.5-10.8 s | 0.56 GB |
+| 10 GB | ipumsfast R | 18.2-18.4 s | 0.66-0.67 GB |
+| 10 GB | ipumsfast Python full read `read_microdata` (same file) | 12.5-13.0 s | 14.70 GB |
+
+Targets:
+
+- Python, whole 10 GB file in 100,000-row chunks <= 2x the full read: **pass**, 10.5-10.8 s against 12.5-13.0 s (0.8-0.9x).
+- R faster than ipumsr's chunked reader (1 GB, same N): **pass**, 1.9 s against 3.4-3.5 s (1.8x). R's time is dominated by the per-chunk callback and its labelling, which we cannot change (the 10 GB R chunked run takes 18 s against 10 s for the full read).
+- Memory flat in file size: **pass**, peak 0.55-0.57 GB (Python) and 0.66 GB (R) on 1, 5 and 10 GB.
+  ipumspy's chunked reader peaks lower on 1 GB (0.20 GB) but takes 30x as long.
+
+Reproduce (after `make_big.py --source usa_00172 --gb <1|5|10> --out bench/data/usa_big`):
+
+```
+python bench/bench.py bench/data/usa_big.xml bench/data/usa_big.dat --chunked 100000 [--official]
+Rscript bench/bench.R bench/data/usa_big.xml bench/data/usa_big.dat --chunked 100000 [--official]
+```
+
 ## Reproduce
 
 Run each read in a fresh process, from the repository root, with `ipumsfast` installed in both languages
