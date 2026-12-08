@@ -59,6 +59,7 @@ These inputs are passed unchanged to ipumspy's own reader, with a `FallbackWarni
 
 ## Speed of `read_microdata_chunked`
 
-Streaming a 10 GB rectangular `.dat` (164 million rows) in 100,000-row chunks takes 10.5-10.8 s, against
-12.5-13 s for the full read. Peak memory is 0.56 GB on 1, 5 and 10 GB files. ipumspy's chunked reader takes
-40.8 s on 1 GB; ipumsfast takes 1.3 s. See [bench/RESULTS.md](../bench/RESULTS.md).
+Streaming a 10 GB rectangular `.dat` (164 million rows) in 100,000-row chunks takes 10.1-10.8 s, against
+12.5-15.7 s for the full read and 408-424 s with ipumspy's chunked reader (40-42x faster). Peak memory is
+0.56 GB on 1, 5 and 10 GB files: it reads a few 8 MB blocks ahead per CPU core and keeps only the current chunk,
+which is 2.7x ipumspy's 0.21 GB. See [bench/RESULTS.md](../bench/RESULTS.md).
