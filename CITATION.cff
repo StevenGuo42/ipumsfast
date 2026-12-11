@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use ipumsfast, please cite it as below, and cite the IPUMS data itself as its codebook says."
+type: software
+title: "ipumsfast: Fast Reader for IPUMS Microdata"
+abstract: "A fast, multi-threaded Rust reader for IPUMS fixed-width microdata, giving the same results as the official readers in ipumspy (Python) and ipumsr (R)."
+authors:
+  - family-names: Guo
+    given-names: Hongrui
+version: 0.1.0
+license: MPL-2.0
+repository-code: "https://github.com/StevenGuo42/ipumsfast"
+keywords:
+  - IPUMS
+  - microdata
+  - census
+  - fixed-width
+  - Rust
+  - Python
+  - R

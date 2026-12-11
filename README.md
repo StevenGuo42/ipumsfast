@@ -157,6 +157,22 @@ reads at most two 8 MB blocks per CPU core ahead (about 0.4 GB here), so its mem
 10 GB file. That read-ahead keeps every core parsing, and is why it uses more memory than ipumspy's one-block-at-a-time
 reader. Memory stays this low only if your code doesn't keep every chunk.
 
+## Citing ipumsfast
+
+If ipumsfast helped your work, please cite it (GitHub's "Cite this repository" button gives other formats;
+in R, `citation("ipumsfast")`):
+
+```bibtex
+@Manual{ipumsfast,
+  title = {{ipumsfast}: Fast Reader for {IPUMS} Microdata},
+  author = {Hongrui Guo},
+  year = {2026},
+  url = {https://github.com/StevenGuo42/ipumsfast},
+}
+```
+
+Citing ipumsfast doesn't replace citing the IPUMS data itself, below.
+
 ## Citing IPUMS
 
 Data read with ipumsfast is still IPUMS data, under the IPUMS conditions of use stated in each extract's
