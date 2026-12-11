@@ -127,9 +127,9 @@ On a 24-core Windows machine with 96 GB of RAM ([details and how to reproduce](b
 
 | Extract | ipumspy | ipumsfast, Python | ipumsr | ipumsfast, R | ipumsfast R vs ipumsr |
 |---|---|---|---|---|---|
-| ~10 GB rectangular `.dat` (164 million rows) | too big | 10-16 s | 31 s | 10-12 s | 2.6x faster, 2.1x less memory |
-| ~10 GB hierarchical `.dat` (226 million rows) | too big | 17 s | 55-67 s | 21-22 s | 2.5-3.2x faster, 1.6x less memory |
-| the same, as a 2.7 GB `.dat.gz` | too big | 28 s | 72 s | 31-33 s | 2.2x faster, 1.3x less memory |
+| ~10 GB rectangular `.dat` (164 million rows) | too big | 10-16 s | 31 s | 10-12 s | **2.6x faster**, 2.1x less memory |
+| ~10 GB hierarchical `.dat` (226 million rows) | too big | 17 s | 55-67 s | 21-22 s | **2.5-3.2x faster**, 1.6x less memory |
+| the same, as a 2.7 GB `.dat.gz` | too big | 28 s | 72 s | 31-33 s | **2.2x faster**, 1.3x less memory |
 
 "Too big": we couldn't test ipumspy, because files this big are too large for it.
 The multiples compare runs made in the same sitting.
@@ -142,18 +142,18 @@ On a 1 GB rectangular extract (16 million rows):
 | Reader | Time | Peak memory | ipumsfast vs official |
 |---|---|---|---|
 | ipumspy `read_microdata` | 61.6 s | 14.5 GB | |
-| ipumsfast, Python | 1.0 s | 1.6 GB | 62x faster, 9.1x less memory |
+| ipumsfast, Python | 1.0 s | 1.6 GB | **62x faster**, 9.1x less memory |
 | ipumsr `read_ipums_micro` | 3.4-4.2 s | 2.6 GB | |
-| ipumsfast, R | 1.2-1.5 s | 1.4 GB | 2.3-3.5x faster, 1.9x less memory |
+| ipumsfast, R | 1.2-1.5 s | 1.4 GB | **2.3-3.5x faster**, 1.9x less memory |
 
 Streaming a whole 10 GB rectangular `.dat` in 100,000-row chunks:
 
 | Reader | Time | Peak memory | ipumsfast vs official |
 |---|---|---|---|
 | ipumspy `read_microdata_chunked` | 408-424 s | 0.21 GB | |
-| ipumsfast, Python | 10-11 s | 0.56 GB | 40-42x faster, 2.7x **more** memory |
+| ipumsfast, Python | 10-11 s | 0.56 GB | **40-42x faster**, 2.7x **more** memory |
 | ipumsr `read_ipums_micro_chunked` | 36-37 s | 10.2 GB | |
-| ipumsfast, R | 18 s | 0.66 GB | 2.0x faster, 15x less memory |
+| ipumsfast, R | 18 s | 0.66 GB | **2.0x faster**, 15x less memory |
 
 A streaming reader never holds the whole file: it hands you one 100,000-row chunk (about 10 MB) at a time and
 reads at most two 8 MB blocks per CPU core ahead (about 0.4 GB here), so its memory is the same for a 1, 5 or
