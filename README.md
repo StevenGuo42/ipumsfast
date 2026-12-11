@@ -73,7 +73,8 @@ to the official reader:
 
 Python's `read_microdata_chunked()` on a hierarchical DDI goes to ipumspy, with a `FallbackWarning`.
 
-## Differences from the official readers
+<details>
+<summary><b>Differences from the official readers</b></summary>
 
 Values are the same. The test suites compare every result with the official reader's on IPUMS's own
 example extracts. The deliberate differences:
@@ -117,6 +118,8 @@ R (ipumsr):
 - A bare `ipums_conditions()` call doesn't know about reads made by ipumsfast; use `ipums_conditions(ddi)`.
 
 The package READMEs have the details.
+
+</details>
 
 ## Speed
 
