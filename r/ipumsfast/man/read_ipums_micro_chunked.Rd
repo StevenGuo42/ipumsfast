@@ -85,3 +85,12 @@ and return what the callback returns. CSV data, and DDIs whose file encoding isn
 are handed to ipumsr unchanged, the encoding case with a warning. Unlike ipumsr, \code{chunk_size}
 must be a whole number of at least 1.
 }
+\examples{
+# one row per 1,000-row chunk: where it starts and how many rows it has
+read_ipums_micro_chunked(
+  ipumsr::ipums_example("cps_00157.xml"),
+  ipumsr::IpumsDataFrameCallback$new(function(x, pos) data.frame(pos = pos, rows = nrow(x))),
+  chunk_size = 1000,
+  verbose = FALSE
+)
+}

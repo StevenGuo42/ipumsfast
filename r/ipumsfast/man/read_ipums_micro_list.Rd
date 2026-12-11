@@ -63,3 +63,7 @@ A drop-in replacement for \code{\link[ipumsr:read_ipums_micro_list]{ipumsr::read
 one per record type. Rectangular data and \code{.csv} data files raise ipumsr's errors; DDIs whose
 file encoding isn't single-byte are handed to \code{ipumsr::read_ipums_micro_list()} unchanged, with a warning.
 }
+\examples{
+cps <- read_ipums_micro_list(ipumsr::ipums_example("cps_00159.xml"), verbose = FALSE)
+names(cps)
+}

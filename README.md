@@ -173,7 +173,7 @@ installed) gives 0 errors, 0 warnings and 1 NOTE:
 
 ```
 * checking CRAN incoming feasibility ... NOTE
-Maintainer: 'Steven G <22915062+StevenGuo42@users.noreply.github.com>'
+Maintainer: 'Hongrui Guo <steven.g.42@outlook.com>'
 
 New submission
 ```

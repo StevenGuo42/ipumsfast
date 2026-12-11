@@ -2,7 +2,7 @@ Package: ipumsfast
 Title: Fast Reader for IPUMS Microdata
 Version: 0.1.0
 Authors@R: c(
-    person("Steven", "G", , "22915062+StevenGuo42@users.noreply.github.com", role = c("aut", "cre")),
+    person("Hongrui", "Guo", , "steven.g.42@outlook.com", role = c("aut", "cre")),
     person("Authors of the bundled Rust crates", role = c("ctb", "cph"),
            comment = "see file LICENSE.note for each crate's authors and license")
   )

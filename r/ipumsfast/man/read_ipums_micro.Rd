@@ -64,3 +64,7 @@ the identical tibble: column types and order, value labels and other variable
 attributes, and \code{NA}s. CSV data, and DDIs whose file encoding isn't single-byte,
 are handed to \code{ipumsr::read_ipums_micro()} unchanged, the encoding case with a warning.
 }
+\examples{
+cps <- read_ipums_micro(ipumsr::ipums_example("cps_00157.xml"), verbose = FALSE)
+head(cps)
+}

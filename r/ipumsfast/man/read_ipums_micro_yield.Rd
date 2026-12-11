@@ -72,3 +72,10 @@ data is decoded as the DDI's file encoding declares, where ipumsr's yield reader
 The data file is closed when the object is garbage collected. CSV data, and DDIs whose file encoding
 isn't single-byte, are handed to ipumsr unchanged, the encoding case with a warning.
 }
+\examples{
+cps <- read_ipums_micro_yield(ipumsr::ipums_example("cps_00157.xml"), verbose = FALSE)
+first <- cps$yield(n = 10)
+nrow(first)
+cps$cur_pos
+cps$is_done()
+}

@@ -7,13 +7,25 @@ name = "ipumsfast"
 version = "0.1.0"
 description = "Fast fixed-width reader for IPUMS microdata, compatible with ipumspy"
 license = "MPL-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Hongrui Guo" }]
+readme = "README.md"
 requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "ipumspy>=0.10.0",
     "pandas>=2.2.3",
     "pyarrow>=23.0.0",
     "numpy>=2.0.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/StevenGuo42/ipumsfast"
+Issues = "https://github.com/StevenGuo42/ipumsfast/issues"
 
 [dependency-groups]
 dev = ["pytest", "maturin", "psutil"]

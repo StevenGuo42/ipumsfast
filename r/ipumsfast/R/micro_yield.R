@@ -11,6 +11,12 @@
 #' @inheritParams ipumsr::read_ipums_micro_yield
 #' @return An `IpumsLongYield` object, or from `read_ipums_micro_list_yield()` an `IpumsListYield`
 #'   object, as from ipumsr.
+#' @examples
+#' cps <- read_ipums_micro_yield(ipumsr::ipums_example("cps_00157.xml"), verbose = FALSE)
+#' first <- cps$yield(n = 10)
+#' nrow(first)
+#' cps$cur_pos
+#' cps$is_done()
 #' @export
 read_ipums_micro_yield <- function(ddi,
                                    vars = NULL,

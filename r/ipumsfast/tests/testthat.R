@@ -9,4 +9,7 @@
 library(testthat)
 library(ipumsfast)
 
+# CRAN checks may use at most 2 cores; the reader otherwise parses on every core
+Sys.setenv(RAYON_NUM_THREADS = 2)
+
 test_check("ipumsfast")

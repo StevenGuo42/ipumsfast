@@ -16,6 +16,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, r: release }
+          - { os: ubuntu-latest, r: devel } # CRAN checks incoming packages on R-devel
           - { os: windows-latest, r: release }
           - { os: macos-latest, r: release }
           - { os: ubuntu-latest, r: "4.2" } # the oldest R that extendr 0.9 supports: DESCRIPTION's floor
@@ -44,3 +45,32 @@ jobs:
         with:
           working-directory: ${{ runner.temp }}/release/ipumsfast
           args: 'c("--no-manual", "--as-cran")'
+
+  # on a v* tag: the exact source package to upload to CRAN, attached to the GitHub release
+  cran-tarball:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: r/ipumsfast
+          extra-packages: any::rextendr
+      - run: Rscript r/ipumsfast/tools/prepare-release.R "${{ runner.temp }}/release"
+      - run: R CMD build "${{ runner.temp }}/release/ipumsfast"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cran-tarball
+          path: ipumsfast_*.tar.gz
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" ipumsfast_*.tar.gz --clobber

@@ -8,6 +8,9 @@
 #'
 #' @inheritParams ipumsr::read_ipums_micro
 #' @return A tibble, as from [ipumsr::read_ipums_micro()].
+#' @examples
+#' cps <- read_ipums_micro(ipumsr::ipums_example("cps_00157.xml"), verbose = FALSE)
+#' head(cps)
 #' @importFrom ipumsr read_ipums_ddi
 #' @export
 read_ipums_micro <- function(ddi,
@@ -67,6 +70,9 @@ read_ipums_micro <- function(ddi,
 #'
 #' @inheritParams ipumsr::read_ipums_micro_list
 #' @return A named list of tibbles, as from [ipumsr::read_ipums_micro_list()].
+#' @examples
+#' cps <- read_ipums_micro_list(ipumsr::ipums_example("cps_00159.xml"), verbose = FALSE)
+#' names(cps)
 #' @export
 read_ipums_micro_list <- function(ddi,
                                   vars = NULL,

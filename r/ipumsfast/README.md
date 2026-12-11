@@ -84,4 +84,4 @@ These inputs are passed unchanged to ipumsr's own reader:
 With `chunk_size = 100000`, `read_ipums_micro_chunked()` takes 1.9 s against ipumsr's 3.4-3.5 s on a 1 GB
 rectangular extract (1.8x faster), and 18 s against ipumsr's 36-37 s on a 10 GB one (2.0x faster). Peak memory is
 0.66 GB on 1, 5 and 10 GB files; ipumsr's was 10.2 GB on the 10 GB file (15x more). See
-[bench/RESULTS.md](../../bench/RESULTS.md).
+[bench/RESULTS.md](https://github.com/StevenGuo42/ipumsfast/blob/main/bench/RESULTS.md).

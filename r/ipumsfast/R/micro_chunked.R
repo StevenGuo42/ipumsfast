@@ -9,6 +9,14 @@
 #'
 #' @inheritParams ipumsr::read_ipums_micro_chunked
 #' @return Depends on the callback, as from [ipumsr::read_ipums_micro_chunked()].
+#' @examples
+#' # one row per 1,000-row chunk: where it starts and how many rows it has
+#' read_ipums_micro_chunked(
+#'   ipumsr::ipums_example("cps_00157.xml"),
+#'   ipumsr::IpumsDataFrameCallback$new(function(x, pos) data.frame(pos = pos, rows = nrow(x))),
+#'   chunk_size = 1000,
+#'   verbose = FALSE
+#' )
 #' @export
 read_ipums_micro_chunked <- function(ddi,
                                      callback,
