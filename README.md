@@ -13,22 +13,22 @@ This is a community package, not an official IPUMS one. It is not made or suppor
 
 ## Install
 
-Python 3.11 or later, from PyPI (after release):
+Python 3.11 or later, from PyPI:
 
 ```
 pip install ipumsfast
 ```
 
 R 4.2 or later. That is the oldest R the Rust bindings ([extendr](https://extendr.rs/)) support;
-ipumsr itself still runs on R 4.1. From r-universe (once r-universe is set up):
+ipumsr itself still runs on R 4.1. From r-universe:
 
 ```r
 install.packages("ipumsfast", repos = c("https://stevenguo42.r-universe.dev", "https://cloud.r-project.org"))
 ```
 
-or from CRAN (after release): `install.packages("ipumsfast")`.
+or from CRAN, once CRAN accepts it (it is under review): `install.packages("ipumsfast")`.
 
-The Python wheels and r-universe's binaries will need no Rust. Building from source needs Rust 1.83 or later
+The Python wheels and r-universe's binaries need no Rust. Building from source needs Rust 1.83 or later
 for R, and 1.85 or later for the Python sdist (pyo3 0.30).
 
 ## Use

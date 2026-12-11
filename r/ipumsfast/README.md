@@ -10,13 +10,13 @@ This is a community package, not an official IPUMS one. See the
 
 ## Install
 
-From r-universe (once r-universe is set up):
+From r-universe:
 
 ```r
 install.packages("ipumsfast", repos = c("https://stevenguo42.r-universe.dev", "https://cloud.r-project.org"))
 ```
 
-From CRAN (after release):
+From CRAN, once CRAN accepts it (it is under review):
 
 ```r
 install.packages("ipumsfast")
