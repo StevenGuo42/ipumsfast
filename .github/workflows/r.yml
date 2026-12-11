@@ -46,13 +46,16 @@ jobs:
           working-directory: ${{ runner.temp }}/release/ipumsfast
           args: 'c("--no-manual", "--as-cran")'
 
-  # on a v* tag: the exact source package to upload to CRAN, attached to the GitHub release
-  cran-tarball:
+  # on a v* tag: the exact source package to upload to CRAN, attached to the GitHub release, and the same
+  # release copy pushed to the r-release branch, which r-universe builds from (r/ipumsfast alone needs core/)
+  release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -69,8 +72,13 @@ jobs:
         with:
           name: cran-tarball
           path: ipumsfast_*.tar.gz
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes || true # the Python workflow may have made it
           gh release upload "$GITHUB_REF_NAME" ipumsfast_*.tar.gz --clobber
+      - working-directory: ${{ runner.temp }}/release/ipumsfast
+        run: |
+          git init -q -b r-release
+          git add -A --force # the copied .gitignore files would leave out the vendored crates
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "ipumsfast $GITHUB_REF_NAME: release copy of r/ipumsfast, for r-universe"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" r-release
