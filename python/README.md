@@ -63,3 +63,19 @@ Streaming a 10 GB rectangular `.dat` (164 million rows) in 100,000-row chunks ta
 12.5-15.7 s for the full read and 408-424 s with ipumspy's chunked reader (40-42x faster). Peak memory is
 0.56 GB on 1, 5 and 10 GB files: it reads a few 8 MB blocks ahead per CPU core and keeps only the current chunk,
 which is 2.7x ipumspy's 0.21 GB. See [bench/RESULTS.md](https://github.com/StevenGuo42/ipumsfast/blob/main/bench/RESULTS.md).
+
+## Citing
+
+If ipumsfast helped your work, please cite it:
+
+```bibtex
+@Manual{ipumsfast,
+  title = {{ipumsfast}: Fast Reader for {IPUMS} Microdata},
+  author = {Hongrui Guo},
+  year = {2026},
+  url = {https://github.com/StevenGuo42/ipumsfast},
+}
+```
+
+This doesn't replace citing the IPUMS data itself, as each extract's codebook asks (the codebook's
+`ipums_conditions` in ipumspy).
