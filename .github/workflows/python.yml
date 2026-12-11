@@ -1,8 +1,16 @@
 name: python
 
 on:
+  # documentation-only changes don't need a build (tag pushes always run: GitHub skips path filters for tags)
   push:
+    paths-ignore: ["**.md", "CITATION.cff", "bench/**", ".superpowers/**"]
   pull_request:
+    paths-ignore: ["**.md", "CITATION.cff", "bench/**", ".superpowers/**"]
+
+# a newer push to the same branch cancels the older run; a release tag's run is never cancelled
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
