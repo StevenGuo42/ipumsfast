@@ -31,8 +31,6 @@ jobs:
     env:
       # R CMD check runs the tests from a copy outside the repository; this is where its fixtures are
       IPUMSFAST_TESTDATA: ${{ github.workspace }}/testdata
-      # run every test here; CRAN itself skips the slowest (skip_on_cran)
-      NOT_CRAN: "true"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

@@ -34,10 +34,10 @@ same <- function(reader, ..., make_cb = rec_cb) {
 for (reader in READERS) {
   fixtures <- if (reader == "read_ipums_micro_chunked") c(RECT, HIER) else c(HIER, "cps_00157")
   for (name in fixtures) for (form in c("gz", "dat")) test_that(paste(reader, "equals ipumsr:", name, form), {
-    if (name == "meps_00045") skip_on_cran() # the largest fixture: about 2 minutes on CRAN's 2 cores
     f <- fx(name, form)
     ddi <- ipumsr::read_ipums_ddi(f$xml)
-    for (n in c(1000, 1e6)) same(reader, ddi, chunk_size = n, data_file = f$data)
+    # meps_00045 has 596,000 lines: 100,000-line chunks still cross chunk boundaries, in 6 chunks not 600
+    for (n in if (name == "meps_00045") c(1e5, 1e6) else c(1000, 1e6)) same(reader, ddi, chunk_size = n, data_file = f$data)
     for (n in c(1, 7)) {
       r <- same(reader, ddi, chunk_size = n, data_file = f$data, make_cb = stopper)
       expect_lt(length(r$rec), 60) # stopped early
@@ -71,10 +71,9 @@ test_that("vars equal ipumsr", {
 })
 
 test_that("hipread edge cases equal ipumsr", {
-  skip_on_cran() # thousands of 3-line chunks through ipumsr's callbacks: about 8 minutes on 2 cores
   ddi <- ipumsr::read_ipums_ddi(fx("cps_00159")$xml)
   for (e in names(EDITS)) {
-    f <- synthetic_dat("cps_00159", EDITS[[e]])
+    f <- synthetic_dat("cps_00159", function(l) EDITS[[e]](l[1:20])) # every edit is within the first 9 lines
     for (reader in READERS) for (n in if (e == "extra_empty_chunk") 3 else c(3, 1000)) {
       r <- same(reader, ddi, chunk_size = n, data_file = f, verbose = FALSE)
       if (e %in% c("blank_before_bad", "unknown_record_type")) expect_gt(length(r$conditions), 0)
