@@ -34,6 +34,7 @@ same <- function(reader, ..., make_cb = rec_cb) {
 for (reader in READERS) {
   fixtures <- if (reader == "read_ipums_micro_chunked") c(RECT, HIER) else c(HIER, "cps_00157")
   for (name in fixtures) for (form in c("gz", "dat")) test_that(paste(reader, "equals ipumsr:", name, form), {
+    if (name == "meps_00045") skip_on_cran() # the largest fixture: about 2 minutes on CRAN's 2 cores
     f <- fx(name, form)
     ddi <- ipumsr::read_ipums_ddi(f$xml)
     for (n in c(1000, 1e6)) same(reader, ddi, chunk_size = n, data_file = f$data)
@@ -70,6 +71,7 @@ test_that("vars equal ipumsr", {
 })
 
 test_that("hipread edge cases equal ipumsr", {
+  skip_on_cran() # thousands of 3-line chunks through ipumsr's callbacks: about 8 minutes on 2 cores
   ddi <- ipumsr::read_ipums_ddi(fx("cps_00159")$xml)
   for (e in names(EDITS)) {
     f <- synthetic_dat("cps_00159", EDITS[[e]])

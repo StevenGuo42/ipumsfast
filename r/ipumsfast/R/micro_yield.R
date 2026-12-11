@@ -17,6 +17,7 @@
 #' nrow(first)
 #' cps$cur_pos
 #' cps$is_done()
+#' @importFrom R6 R6Class
 #' @export
 read_ipums_micro_yield <- function(ddi,
                                    vars = NULL,
