@@ -1,0 +1,12 @@
+bibentry(
+  bibtype = "Manual",
+  title = "{ipumsfast}: Fast Reader for {IPUMS} Microdata",
+  author = person("Hongrui", "Guo"),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/StevenGuo42/ipumsfast",
+  textVersion = paste0(
+    "Guo H (2026). ipumsfast: Fast Reader for IPUMS Microdata. R package version ", meta$Version,
+    ", https://github.com/StevenGuo42/ipumsfast."
+  )
+)

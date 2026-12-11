@@ -1,0 +1,31 @@
+Package: ipumsfast
+Title: Fast Reader for IPUMS Microdata
+Version: 0.1.0
+Authors@R: c(
+    person("Hongrui", "Guo", , "steven.g.42@outlook.com", role = c("aut", "cre")),
+    person("Authors of the bundled Rust crates", role = c("ctb", "cph"),
+           comment = "see file LICENSE.note for each crate's authors and license")
+  )
+Description: A fast, multi-threaded fixed-width reader for IPUMS microdata,
+    written in Rust, giving the same results as 'ipumsr'.
+License: MPL-2.0
+Config/roxygen2/version: 8.1.2
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/rextendr/version: 0.5.0
+SystemRequirements: Cargo (Rust's package manager), rustc >= 1.83.0, xz
+Depends:
+    R (>= 4.2),
+    ipumsr (>= 0.10.0)
+Imports:
+    R6,
+    rlang,
+    tidyselect,
+    tools
+Suggests:
+    callr,
+    dplyr,
+    pkgload,
+    testthat (>= 3.0.0),
+    withr
+Config/testthat/edition: 3
