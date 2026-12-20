@@ -1,5 +1,12 @@
 # ipumsfast
 
+[![PyPI](https://img.shields.io/pypi/v/ipumsfast)](https://pypi.org/project/ipumsfast/)
+[![r-universe](https://stevenguo42.r-universe.dev/ipumsfast/badges/version)](https://stevenguo42.r-universe.dev/ipumsfast)
+[![Python](https://github.com/StevenGuo42/ipumsfast/actions/workflows/python.yml/badge.svg?branch=main)](https://github.com/StevenGuo42/ipumsfast/actions/workflows/python.yml)
+[![R](https://github.com/StevenGuo42/ipumsfast/actions/workflows/r.yml/badge.svg?branch=main)](https://github.com/StevenGuo42/ipumsfast/actions/workflows/r.yml)
+[![License: MPL 2.0](https://img.shields.io/badge/license-MPL%202.0-blue)](LICENSE)
+![Badge](https://hitscounter.dev/api/hit?url=https%3A%2F%2Fgithub.com%2Fstevenguo42%2Fipumsfast&label=visitor&icon=github&color=%23198754&message=&style=flat&tz=UTC)
+
 Fast readers for IPUMS microdata extracts, for Python and R. They read the fixed-width data files
 (`.dat` and `.dat.gz`) that come with an extract's DDI codebook (`.xml`) in parallel, with a reader
 written in Rust, and return the same data frames as the official readers:
