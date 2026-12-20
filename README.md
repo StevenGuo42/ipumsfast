@@ -2,6 +2,8 @@
 
 [![PyPI](https://img.shields.io/pypi/v/ipumsfast)](https://pypi.org/project/ipumsfast/)
 [![r-universe](https://stevenguo42.r-universe.dev/ipumsfast/badges/version)](https://stevenguo42.r-universe.dev/ipumsfast)
+![Python ≥3.11](https://img.shields.io/badge/python-%E2%89%A53.11-blue)
+![R ≥4.2](https://img.shields.io/badge/R-%E2%89%A54.2-blue)
 [![Python](https://github.com/StevenGuo42/ipumsfast/actions/workflows/python.yml/badge.svg?branch=main)](https://github.com/StevenGuo42/ipumsfast/actions/workflows/python.yml)
 [![R](https://github.com/StevenGuo42/ipumsfast/actions/workflows/r.yml/badge.svg?branch=main)](https://github.com/StevenGuo42/ipumsfast/actions/workflows/r.yml)
 [![License: MPL 2.0](https://img.shields.io/badge/license-MPL%202.0-blue)](LICENSE)
